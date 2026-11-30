@@ -1330,6 +1330,8 @@ b2b_vykaz: {
       podrobnosti: [
         { nadpis: "Aktivita nie je v zozname",
           html: "<p>Aktivity projektu pridáva správca projektu — napíšte mu, ktorá chýba. Dovtedy záznam uložte bez aktivity a prácu opíšte v <b>Popise</b>; aktivitu doplníte neskôr v úprave záznamu. Aktivity zo zmluvy sú vo výbere vždy. Názvy aktivít idú klientovi do popisu pracovnej činnosti vo výkaze, preto ich nezakladá každý zvlášť.</p>" },
+        { nadpis: "Aktivita inej pozície (⚠)",
+          html: "<p>Výber aktivity je rozdelený podľa vašej pozície zo zmluvy: <b>Moja pozícia</b>, <b>Spoločné a ostatné</b> a <b>Iné pozície</b>. Keď vyberiete aktivitu, ktorá podľa zmluvy patrí inej pozícii (napríklad junior aktivitu kľúčového experta alebo naopak), appka upozorní — zápis nezablokuje, ale upozornenie uvidí aj ten, kto skladá výkaz. Ak má práca variant pre vašu pozíciu, ponúkne ho jedným klikom a v Mojom mesiaci prepne záznamy tlačidlom <b>↺ Prepnúť na variant pre moju pozíciu</b>. Čo vaša pozícia robí podľa zmluvy, ukáže <b>Moja náplň podľa zmluvy</b>.</p>" },
         { nadpis: "Kto vidí moje záznamy",
           html: "<p>Všetci členovia projektu. Súkromné ostáva len to, čo do projektu nevošlo — napríklad udalosti kalendára, ktoré ste pri importe neoznačili.</p>" },
         { nadpis: "Len moje hodiny v súbore",
@@ -1545,6 +1547,8 @@ b2b_vykaz: {
           html: "<p>Správca mení projekt a osoby a pozýva. Ďalšieho správcu určíte pri osobe s účtom — <b>urobiť správcom</b>. Projekt má vždy aspoň jedného.</p>" },
         { nadpis: "Aktivity projektu",
           html: "<p>Opakované úlohy projektu (napríklad „Riadiaci výbor“), ktoré tím vyberá pri zázname, spravuje správca v záložke Projekt, časť <b>Aktivity</b>: <b>＋ Aktivita</b>, <b>upraviť</b> a <b>skryť</b>. Názvy aktivít mesiaca idú klientovi do popisu pracovnej činnosti vo výkaze. Skrytá aktivita sa vo výbere neponúka, záznamy na ňu ostanú.</p>" },
+        { nadpis: "Kto čo robí podľa zmluvy",
+          html: "<p>V záložke Projekt (aj z Tímu) je po pozíciách náplň zo zmluvy, aktivity, ktoré k pozícii patria, hodiny mesiaca a čo je mimo náplne. Aktivita s väzbou na činnosť pozície patrí tej pozícii sama; ostatné priradí správca v <b>Upraviť priradenie</b> — bez zaškrtnutej pozície je aktivita spoločná (porady, riadiaci výbor). Prácu, ktorú robí viac expertov, správca <b>zdvojí</b> pri aktivite: každá pozícia dostane svoj variant s názvom, ktorý ide klientovi do výkazu (napríklad senior <i>metodické zastrešenie</i>, junior <i>administratívna podpora</i>). <b>✨ Návrh asistenta</b> navrhne priradenia, zdvojenia a názvy bližšie zmluve — prevezme sa len zaškrtnuté. Vo výkaze kontrola upozorní na záznam na aktivite inej pozície; pri nej je <b>riešiť</b> — korekcia na variant alebo výnimka s dôvodom.</p>" },
         { nadpis: "Údaje projektu zo súboru",
           html: "<p>Pozície, miesta a činnosti sa dajú nahrať aj z JSON vo formáte eživnostníka — v záložke Projekt <b>⬆ Nahradiť z JSON</b>.</p>" },
         { nadpis: "Report o stave programu",
