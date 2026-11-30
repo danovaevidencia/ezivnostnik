@@ -32973,12 +32973,15 @@ const B2B_VOLNE_DOMENY=["gmail.com","googlemail.com","outlook.com","outlook.sk",
 function b2bDomenaEmailu(e){ const m=String(e||"").trim().toLowerCase().match(/@([a-z0-9.-]+\.[a-z]{2,})$/); return m? m[1] : ""; }
 // Predvyplnenie z projektu: kľúčové slová (kód, číslo zmluvy, zákazka, kód ITMS), domény
 // e-mailov tímu bez vlastnej a bez verejných schránok, členovia tímu s e-mailom.
+// Krátke číslo zmluvy („3“) samo nájde čokoľvek — ide s názvom zmluvy („Realizačná zmluva č. 3“).
 function b2bCopilotPredvolby(d, os){
   const D=(d && d.projekt && d.projekt.data)||{}, z=D.zmluva||{}, P=(d && d.projekt)||{};
   const uniq=a=>{ const v=new Set(); return a.map(x=>String(x==null?"":x).replace(/\s+/g," ").trim()).filter(s=>s && !v.has(s.toLowerCase()) && v.add(s.toLowerCase())); };
+  const zc=String(z.cislo||"").trim(), zn=String(z.nazov||"").replace(/\s+/g," ").trim();
+  const zmluva=zc.length>=4? zc : !zc? "" : !zn? "" : zn.includes(zc)? zn : zn+" č. "+zc;
   const moje=new Set([b2bDomenaEmailu(typeof _prihlasenyEmail!=="undefined"? _prihlasenyEmail : ""), b2bDomenaEmailu(os && os.email)].filter(Boolean));
   const ini=((d && d.osoby)||[]).filter(o=>o && o.aktivny && (!os || o.id!==os.id));
-  return {kluc:uniq([P.kod, z.cislo, D.zakazka, (D.pv||{}).kod_itms]).join(", "),
+  return {kluc:uniq([P.kod, zmluva, D.zakazka, (D.pv||{}).kod_itms]).join(", "),
     domeny:uniq(ini.map(o=>b2bDomenaEmailu(o.email)).filter(x=>x && !moje.has(x) && !B2B_VOLNE_DOMENY.includes(x))).join(", "),
     tim:uniq(ini.map(o=>String(o.meno||"").trim()+(o.email? " ("+String(o.email).trim()+")" : ""))).join(", ")};
 }
@@ -32993,7 +32996,9 @@ function b2bCopilotOkno(){
   const d=B2B.d, os=b2bMojaOsoba(); if(!d || !os) return;
   const O=b2bCopilotObdobia(d.mesiac, b2bIso(new Date())), pr=b2bCopilotPredvolby(d, os), ul=(d.moje && d.moje.copilot)||{};
   B2B._cp={obdobia:O.obdobia};
-  const pole=(id, label, v, ph, pozn, area)=>`<div class="mfield"><label>${label}</label>${area? `<textarea id="${id}" rows="2" oninput="b2bCopilotObnov()" placeholder="${esc(ph)}">${esc(v)}</textarea>` : `<input id="${id}" value="${esc(v)}" oninput="b2bCopilotObnov()" placeholder="${esc(ph)}" autocomplete="off">`}${pozn? `<div class="csub" style="margin:4px 0 0">${pozn}</div>` : ""}</div>`;
+  // .mfield štýluje len input a select — textarea dostane ten istý vzhľad sama (inak polovičná šírka, strojové písmo).
+  const ta="width:100%;box-sizing:border-box;font:inherit;font-size:13px;border:1.5px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px";
+  const pole=(id, label, v, ph, pozn, area)=>`<div class="mfield"><label>${label}</label>${area? `<textarea id="${id}" rows="2" style="${ta}" oninput="b2bCopilotObnov()" placeholder="${esc(ph)}">${esc(v)}</textarea>` : `<input id="${id}" value="${esc(v)}" oninput="b2bCopilotObnov()" placeholder="${esc(ph)}" autocomplete="off">`}${pozn? `<div class="csub" style="margin:4px 0 0">${pozn}</div>` : ""}</div>`;
   openModal("Pokyn pre Copilota", `
     <div class="csub" style="margin:0 0 10px">Copilot v Outlooku (Microsoft 365) z vašej odoslanej pošty zloží tabuľku práce. Skopírujte pokyn, vložte ho Copilotovi a tabuľku .xlsx, ktorú vráti, načítajte cez <b>📅 Z kalendára (.ics, .xlsx)</b> — alebo ju pošlite na e-mail projektu.</div>
     <div class="mfield"><label>Obdobie</label><select id="b2bCpObd" onchange="b2bCopilotObnov()">${O.obdobia.map((o,i)=>`<option value="${i}"${i===O.predvolene?" selected":""}>${esc(o.nazov)}</option>`).join("")}</select>
@@ -33002,8 +33007,9 @@ function b2bCopilotOkno(){
     ${pole("b2bCpDom", "Domény adries", pr.domeny, "napr. objednavatel.sk", "Z e-mailov tímu, bez vašej domény a verejných schránok.")}
     ${pole("b2bCpTim", "Členovia tímu", pr.tim, "mená alebo adresy kolegov", "", true)}
     <div id="b2bCpInfo" style="font-size:12.5px;margin:0 0 8px"></div>
-    <div class="mfield"><label>Pokyn</label><textarea id="b2bCpText" rows="9" style="font-size:12.5px"></textarea></div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="aabtn pri" onclick="b2bCopilotKopiruj()">📋 Kopírovať pokyn</button><button class="aabtn" onclick="b2bCopilotNacitaj()" title="Načítať tabuľku, ktorú vrátil Copilot — ako kalendár">📅 Načítať tabuľku</button></div>`, null);
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px"><button class="aabtn pri" onclick="b2bCopilotKopiruj()">📋 Kopírovať pokyn</button><button class="aabtn" onclick="b2bCopilotNacitaj()" title="Načítať tabuľku, ktorú vrátil Copilot — ako kalendár">📅 Načítať tabuľku</button></div>
+    <details id="b2bCpDet"><summary style="cursor:pointer;font-size:13px;font-weight:600">Text pokynu (môžete ho upraviť)</summary>
+      <textarea id="b2bCpText" rows="12" style="${ta};font-size:12.5px;margin-top:6px"></textarea></details>`, null);
   const zr=document.getElementById("modalZrusit"); if(zr) zr.textContent="Zavrieť";
   b2bCopilotObnov();
 }
@@ -33025,7 +33031,7 @@ async function b2bCopilotKopiruj(){
   const t=document.getElementById("b2bCpText"), d=B2B.d, os=b2bMojaOsoba(); if(!t || !d) return;
   let ok=false;
   try{ await navigator.clipboard.writeText(t.value); ok=true; }
-  catch(_){ try{ t.select(); ok=document.execCommand("copy"); }catch(e){ console.error("B2B: kopírovanie pokynu pre Copilota zlyhalo", e); } }
+  catch(_){ try{ const det=document.getElementById("b2bCpDet"); if(det) det.open=true; t.select(); ok=document.execCommand("copy"); }catch(e){ console.error("B2B: kopírovanie pokynu pre Copilota zlyhalo", e); } }
   if(!ok) return alert("Kopírovanie sa nepodarilo — označte text pokynu a skopírujte ho ručne.");
   oznamPas("Pokyn je skopírovaný — vložte ho Copilotovi v Outlooku.");
   // Kľúčové slová si pamätá súkromne (b2b_moje) — len keď sa líšia od toho, čo by appka predvyplnila sama.
