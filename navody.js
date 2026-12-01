@@ -1396,6 +1396,8 @@ b2b_vykaz: {
           html: "<p>Súbor kalendára (.ics) ani tabuľku stretnutí rešerš nenačíta — tie idú cez [[navod:b2b_vykaz/kalendar|Načítať hodiny z kalendára]]. Riadky, ktoré v stĺpci Zdroj nemajú e-mail alebo nemajú čas, okno vynechá a povie koľko.</p>" },
         { nadpis: "Výstupy z príloh",
           html: "<p>Prílohy zo stĺpca Výstup appka po uložení ponúkne pridať ako výstupy (<b>📎 Výstupy z e-mailov</b>) — výstup založíte vy, so súborom alebo odkazom. Typ zo zmluvy appka predvyplní, keď ho Copilot vybral presne zo zoznamu; inak ho vyberiete.</p>" },
+        { nadpis: "Deň, ktorý už hodiny má",
+          html: "<p>Keď deň už má hodiny — celodenný záznam ← Z Výkazov alebo stretnutia z kalendára —, voľba <b>Hodiny dní nemeniť — pridať len obsah</b> zachová hodiny dňa, ako sú: appka ich zapíše ako hodiny dňa a riadky z e-mailov pridajú len činnosť, aktivitu a prílohu. Pri dňoch so záznamom bez času je zapnutá sama. Záznamy z kalendára, ručné hodiny dňa ani spoločný výkaz sa nemenia; hodiny dňa zmeníte v Mojom mesiaci.</p>" },
         { nadpis: "Ten istý týždeň dvakrát",
           html: "<p>Riadok toho istého vlákna a dňa, ktorý už v projekte je, ostane sivý s poznámkou „už v projekte“ — aj keď ho Copilot pri ďalšom behu pomenuje inak alebo odhadne iný čas.</p>" },
       ],
