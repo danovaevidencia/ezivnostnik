@@ -28070,6 +28070,8 @@ function b2bPrehladZmluvy(d, dnesMesiac){
   return {mesiac:d.mesiac, koniec, pozicie, zaPriemer, nepotvrdene, spolu:{rozpocet:suc("rozpocet"), vycerpane:suc("vycerpane"), objednane:suc("objednane"), volne:suc("volne")}};
 }
 function b2bMesTxt(m){ return m? m.slice(5)+"/"+m.slice(0,4) : ""; }
+// „november 2026“ — mesiac slovom (skupiny obdobia a otázka na prepnutie mesiaca v rešerši, č. 346).
+function b2bMesNazov(m){ return m? B2B_MESIACE[+m.slice(5,7)-1]+" "+m.slice(0,4) : ""; }
 function b2bPrehladZmluvyHtml(d){
   const P=b2bPrehladZmluvy(d);
   if(!P.pozicie.length) return "";
@@ -33271,7 +33273,9 @@ function b2bCopilotTemy(d, os, obd, ine){
   if(!d || !os) return [];
   const doD=(obd && obd.do) || b2bIso(new Date()), od=b2bIso(new Date(Date.parse(doD+"T12:00:00")-61*864e5)), P=d.projekt||{};
   const vlastne=new Set(b2bTemaKluc((P.nazov||"")+" "+(P.kod||"")).split(" ").concat(B2B_TEMA_BEZNE));
-  const zak=new Set(b2bTemaKluc(ine).split(" ").filter(w=>w.length>=4 && !vlastne.has(w)));
+  // Slová názvov iných projektov (od 4 písmen) a ich kódy v zátvorke (od 3 — kódy bývajú krátke: „ABC“, „LSR“).
+  const kody=[...String(ine||"").matchAll(/\(([^)]+)\)/g)].map(m=>b2bTemaKluc(m[1])).join(" ").split(" ").filter(w=>w.length>=3);
+  const zak=new Set(b2bTemaKluc(ine).split(" ").filter(w=>w.length>=4).concat(kody).filter(w=>!vlastne.has(w)));
   const T=new Map();
   const pridaj=(text, den, vaha)=>{
     const s=String(text==null?"":text).replace(/\s+/g," ").trim().replace(/^[-–•·*]+\s*/,""), k=b2bTemaKluc(s);
@@ -33333,7 +33337,7 @@ function b2bCopilotOkno(){
   const ta="width:100%;box-sizing:border-box;font:inherit;font-size:13px;border:1.5px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px";
   const pole=(id, label, v, ph, pozn, area, rows)=>`<div class="mfield"><label>${label}</label>${area? `<textarea id="${id}" rows="${rows||2}" style="${ta}" oninput="b2bCopilotObnov()" placeholder="${esc(ph)}">${esc(v)}</textarea>` : `<input id="${id}" value="${esc(v)}" oninput="b2bCopilotObnov()" placeholder="${esc(ph)}" autocomplete="off">`}${pozn? `<div class="csub" style="margin:4px 0 0">${pozn}</div>` : ""}</div>`;
   const opt=(o,i)=>`<option value="${i}"${i===O.predvolene?" selected":""}>${esc(o.nazov)}</option>`;
-  const obdHtml=O.skupiny? O.skupiny.map(([m,a,b])=>`<optgroup label="${esc(b2bMesTxt(m))}">${O.obdobia.slice(a,b).map((o,j)=>opt(o,a+j)).join("")}</optgroup>`).join("") : O.obdobia.map(opt).join("");
+  const obdHtml=O.skupiny? O.skupiny.map(([m,a,b])=>`<optgroup label="${esc(b2bMesNazov(m))}">${O.obdobia.slice(a,b).map((o,j)=>opt(o,a+j)).join("")}</optgroup>`).join("") : O.obdobia.map(opt).join("");
   openModal("Rešerš z e-mailov (Copilot)", `
     <div class="csub" style="margin:0 0 10px">Copilot v Outlooku (Microsoft 365) prejde vašu odoslanú poštu k projektu a zloží tabuľku práce medzi stretnutiami — pripomienky, analýzy, odpovede. Appka z nej urobí záznamy s odhadnutým časom (≈), ktorý potom potvrdíte.</div>
     <div style="font-weight:600;font-size:13.5px;margin:0 0 6px">1. Pokyn pre Copilota</div>
@@ -33434,12 +33438,12 @@ function b2bResersOtvor(z){
   const ine=Object.keys(poMes).filter(m=>m!==d.mesiac).sort((a,b)=>(poMes[b]-poMes[a]) || a.localeCompare(b));
   if(!poMes[d.mesiac] && ine.length){
     const m=ine[0];
-    if(confirm("Rešerš má riadky za "+b2bMesTxt(m)+" ("+poMes[m]+") — Môj mesiac je "+b2bMesTxt(d.mesiac)+". Prepnúť na "+b2bMesTxt(m)+" a načítať ich?")){
+    if(confirm("Rešerš má riadky za "+b2bMesNazov(m)+" ("+poMes[m]+") — Môj mesiac je "+b2bMesNazov(d.mesiac)+". Prepnúť na "+b2bMesNazov(m)+" a načítať ich?")){
       B2B._resersPokracuj=z; closeModal(); B2B.mesiac=m; B2B.d=null; appB2bVykaz(); }
     return;
   }
   if(ine.length){ const n=ine.reduce((a,m)=>a+poMes[m],0);
-    r.zdroj.resersPozn.push(n+" "+sklon(n,"riadok je","riadky sú","riadkov je")+" za iný mesiac ("+ine.map(b2bMesTxt).join(", ")+") — načítajte ich po prepnutí mesiaca."); }
+    r.zdroj.resersPozn.push(n+" "+sklon(n,"riadok je","riadky sú","riadkov je")+" za iný mesiac ("+ine.map(b2bMesNazov).join(", ")+") — načítajte ich po prepnutí mesiaca."); }
   B2B._icsOsoba=null; B2B._icsPrijate=null; B2B._icsText=null;
   b2bIcsNacitajText(r.zdroj);
   if(!B2B._ics.length){
