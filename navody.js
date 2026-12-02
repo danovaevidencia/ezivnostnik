@@ -1498,6 +1498,8 @@ b2b_vykaz: {
       podrobnosti: [
         { nadpis: "Čo je v e-maile",
           html: "<p>E-mail má tvar objednávky klienta: zmluva so záznamovým číslom a účinnosťou, súvisiace zmluvy, prijímateľ a poskytovateľ, veta s predmetom a obdobím, tabuľka pozícií (počet expertov, ČH na experta, spolu ČH, cena za ČH s DPH, suma) so súčtom a činnosti po pozíciách. Adresátov doplníte v Outlooku.</p>" },
+        { nadpis: "Vlastný text e-mailu",
+          html: "<p>Správca projektu upraví text v <b>✉ Šablóna e-mailu</b> (záložka Objednávky): oslovenie, vety aj predmet pre všetky objednávky projektu. Polia v zložených zátvorkách — napríklad {od}, {do}, {spolu_ch} — doplní appka z objednávky a zmluvy; tabuľka, sumy a činnosti sa skladajú vždy z objednávky ako bloky {tabulka} a {cinnosti} na samostatnom riadku. Náhľad v okne ukazuje poslednú objednávku. <b>↺ Predvolený text</b> vráti tvar predlohy.</p>" },
         { nadpis: "Odkiaľ sú údaje",
           html: "<p>Zo záložky Projekt → <b>Zmluva a nastavenia projektu</b>: názov zmluvy v 2. páde, DIČ a označenie objednávateľa, sídlo, DIČ a IČ DPH poskytovateľa (hlavný dodávateľ), súvisiace zmluvy, sadzby a činnosti pozícií a názov pozície v objednávke. Cena za ČH s DPH je sadzba bez DPH zvýšená o DPH zo zmluvy a zaokrúhlená na centy.</p>" },
         { nadpis: ".eml sa otvorí len na čítanie",
