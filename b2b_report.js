@@ -1263,6 +1263,9 @@ function repView(model, kontext){
     snimky.push({ kluc: "oneskorenie:" + d.kluc, typ: "oneskorenie", nazov: "Oneskorenie: " + d.kratky, zahrnuta: vybrane("oneskorenie:" + d.kluc),
       draha: { kluc: d.kluc, nazov: d.nazov, kratky: d.kratky, pct: d.pct, skupina: skupinyMena[d.skupina] || "" }, odznaky, sekcie, prah });
   }
+  // Šablóna „analytický projekt“ (R15): strany roadmapy nahradia strany šablóny — plán
+  // bez míľnikov by dal roadmapu bez obsahu. QA balík nižšie ostáva, ako je.
+  if (kontext.an) { snimky.length = 0; for (const z of repAnSnimky(kontext.an, model, kontext, vybrane)) snimky.push(z); }
   for (const s of snimky) s.balik = "roadmapa";
   // QA report (R2): snímky dohľadu kvality idú do vlastného balíka (QA PPTX/PDF)
   if (kontext.qa) for (const s of repQaSnimky(kontext.qa, vybrane)) { s.balik = "qa"; snimky.push(s); }
@@ -1522,7 +1525,7 @@ const REP_LAYOUTY = {
     A.text(REP_L + 0.25, y + hP - 0.32, wL - 0.5, 0.22, repSkrat(s.metoda, wL - 0.5, 8, false, T.font), { pt: 8, italic: true, color: T.textTer });
     const xR = REP_L + wL + 0.3, wR = REP_CW - wL - 0.3, rh = 0.38;
     const kolko = Math.min(s.pozornost.length, Math.floor(hP / rh));
-    if (!s.pozornost.length) A.text(xR, y, wR, 0.3, "Žiadna oblasť nemá oneskorený míľnik.", { pt: 11, color: T.textSec });
+    if (!s.pozornost.length) A.text(xR, y, wR, 0.3, s.prazdne || "Žiadna oblasť nemá oneskorený míľnik.", { pt: 11, color: T.textSec });
     for (let k = 0; k < kolko; k++) {
       const p = s.pozornost[k], yy = y + k * rh, c = p.zavaznost === "vysoka" ? T.red : T.amber;
       A.rect(xR, yy + 0.02, 0.07, rh - 0.06, { fill: c });
@@ -1530,7 +1533,7 @@ const REP_LAYOUTY = {
       A.text(xR + wR * 0.45, yy, wR * 0.55, rh, repSkrat(p.dovod, wR * 0.55, 10, false, T.font), { pt: 10, color: c, align: "r" });
     }
     if (s.pozornost.length > kolko) A.text(xR, y + kolko * rh, wR, 0.22, "+ " + (s.pozornost.length - kolko) + " ďalších", { pt: 9, italic: true, color: T.textTer });
-    A.text(REP_W - REP_L - 3, 6.95, 3, 0.18, "Zdroj: MS Project · stav " + repDMR(view.stavKuDnu), { pt: 7.5, italic: true, color: T.textTer, align: "r" });
+    A.text(REP_W - REP_L - 6, 6.95, 6, 0.18, s.zdroj || ("Zdroj: MS Project · stav " + repDMR(view.stavKuDnu)), { pt: 7.5, italic: true, color: T.textTer, align: "r" });
     return [{ prvky: A.prvky, nadpis: "Exekutívny súhrn" }];
   },
 
@@ -1735,7 +1738,8 @@ function repJeUzky(){ return (window.innerWidth || 1280) < 900; }
 function repMozemPisat(){ const o = b2bMojaOsoba(); return !!(o && (o.spravca || o.rola !== "management")); }
 function repPrekresli(){ if (typeof appB2bReport === "function") appB2bReport(); repOverlayKresli(); }   // samostatný modul Reporting (č. 305)
 function repChyba(e, co){ console.error("Reporting " + co, e); REP.pracuje = ""; alert(co + ": " + ((e && e.message) || e)); repPrekresli(); }
-const REP_DRUHY = { plan: "Plán (MS Project .mpp alebo XML)", issue: "Issue Log", ct: "Commitment Tracker", dep: "Dependency Log", zistenia: "Register zistení" };
+const REP_DRUHY = { plan: "Plán (MS Project .mpp alebo XML)", issue: "Issue Log", ct: "Commitment Tracker", dep: "Dependency Log", zistenia: "Register zistení",
+  register: "Register projektu (požiadavky, hypotézy, riziká, otvorené body)" };
 
 function repZalozkaHtml(){
   repStyl();
@@ -1829,6 +1833,7 @@ async function repNacitajVstup(id){
 }
 function repProtokolText(v){
   const p = v.protokol || {};
+  if (v.druh === "register") return repAnProtokolText(p);
   if (v.druh === "plan") return (p.ulohy || 0) + " úloh · " + (p.milniky || 0) + " míľnikov" + (p.pridane || p.odobrate ? " · +" + (p.pridane || 0) + " / −" + (p.odobrate || 0) + " oproti minulému" : "") + (p.premenovane ? " · " + p.premenovane + " premenovaných" : "");
   const k = [];
   k.push((p.riadky || 0) + " záznamov");
@@ -1853,8 +1858,8 @@ function repProgramHtml(){
   const cykly = REP.cykly.map(c => '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);align-items:center;flex-wrap:wrap">' +
     '<div><b>' + esc(c.nazov || ("Report k " + repDMR(c.stav_ku_dnu))) + '</b><div class="csub" style="margin:0">' + esc({ koncept: "koncept", uzavrety: "uzavretý", odoslany: "odoslaný" }[c.stav] || c.stav) + " · verzia " + c.verzia + " · " + esc(String(c.upravene || "").slice(0, 10)) + '</div></div>' +
     '<button class="aabtn" onclick="repOtvorCyklus(\'' + esc(c.id) + '\')">Otvoriť</button></div>').join("");
-  const sablona = d => d === "plan" ? "" : '<button class="aabtn" title="Prázdna šablóna so zoznamami hodnôt a pokynmi" onclick="repStiahniSablonu(\'' + d + '\')">Šablóna</button>';
-  const vstupy = Object.keys(REP_DRUHY).filter(d => d !== "zistenia").map(d => {
+  const sablona = d => d === "plan" || d === "register" ? "" : '<button class="aabtn" title="Prázdna šablóna so zoznamami hodnôt a pokynmi" onclick="repStiahniSablonu(\'' + d + '\')">Šablóna</button>';
+  const vstupy = repDruhyVstupov().map(d => {
     const v = repPosledny(d);
     return '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);align-items:center;flex-wrap:wrap"' +
       (pis ? ' ondragover="event.preventDefault()" ondrop="event.preventDefault();repImportSubory(event.dataTransfer.files,\'' + d + '\')"' : "") + '>' +
@@ -1901,6 +1906,11 @@ async function repImportSubor(druh, f, volby){
       const pred = repPosledny("plan") ? await repNacitajVstup(repPosledny("plan").id) : null;
       protokol = repPlanProtokol(plan, pred);
       obsah = plan; datumSuboru = plan.projekt.statusDate || plan.projekt.lastSaved || null;
+    } else if (druh === "register") {
+      const r = repAnRegisterZXlsx(await ensureXLSX(), u8.buffer);
+      if (!r.protokol.riadky) { REP.pracuje = ""; repPrekresli(); const t = "v súbore sa nenašiel hárok požiadaviek, hypotéz, rizík ani otvorených bodov"; if (!volby.davka) alert("Register projektu: " + t + "."); return { stav: "chyba", druh, text: "nenahraté — " + t }; }
+      protokol = r.protokol; obsah = r;
+      datumSuboru = f.lastModified ? new Date(f.lastModified).toISOString().slice(0, 10) : null;
     } else {
       const X = await ensureXLSX();
       const r = repRegisterZXlsx(X, u8.buffer, druh);
@@ -1968,6 +1978,7 @@ function repProfilHtml(){
     '<span>Povoliť <b>✨ návrh textov</b> jazykovým modelom (Anthropic) — <span class="csub" style="margin:0">model dostane len čísla a termíny reportu s názvami oblastí z profilu, nie texty registrov, mená ani financie. Zapnite, len keď s tým objednávateľ súhlasí.</span></span></label>' +
     '<div class="csub" style="margin:4px 0 0">Baseline je snímka plánu, proti ktorej sa ráta sklz fázových míľnikov (strana Sklz proti baseline) — plán v MS Projecte vlastnú baseline mať nemusí. ' +
     'Cieľový termín je biznisové rozhodnutie, nie najneskorší dátum plánu — dlaždica „Dní do konca“ stojí na ňom. Polia plánu: ' + (polia || "nenašli sa") + '.</div></div>' +
+    repSablonaHtml(P) +
     '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Fázy (brány) kritickej cesty</b><div class="csub" style="margin:2px 0 6px">Míľnik patrí fáze, keď jeho názov obsahuje text (bez ohľadu na veľkosť písmen a diakritiku). Viac textov oddeľte bodkočiarkou.</div>' +
     bezFaz + (P.fazy.length ? '<table style="width:100%"><tr class="csub"><th>Kľúč</th><th>Legenda</th><th>Názov obsahuje</th><th>Len míľniky</th>' + (pis ? "<th></th>" : "") + "</tr>" + fazy + "</table>" : "") + pridaj + "</div>" +
     '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Oblasti (dráhy)</b><div class="csub" style="margin:2px 0 6px">Oblasť je naviazaná na úlohu plánu cez jej UID — premenovanie v pláne ju neodpojí.</div>' +
@@ -2098,10 +2109,13 @@ function repKontextCyklu(){
   const { zmeny, trend, zmenyRegistrov } = repKontextZmien(O, P, plan, model, reg);
   if (qa) qa.ragTrend = repRagTrend(O.ragHistoria, qa.rag, REP.cyklus.stav_ku_dnu);
   const B = P.baseline, baseline = B && B.plan && REP.plany[B.plan] ? repBaseline(B, repModelBodu(B.plan, B.stavKuDnu), model, REP.cyklus.stav_ku_dnu, P) : null;
-  const view = repView(model, { profil: P, cyklus: O, qa, zmeny, trend, zmenyRegistrov, baseline });
+  // šablóna „analytický projekt“ (R15): vlastný model nad plánom a registrom projektu
+  const an = repAnJe(P) ? repAnModel(plan, P, V.register && REP.plany[V.register] ? REP.plany[V.register] : null, REP.cyklus.stav_ku_dnu, (O.usudok || {}).cerpanie) : null;
+  const view = repView(model, { profil: P, cyklus: O, qa, zmeny, trend, zmenyRegistrov, baseline, an });
   const protokoly = {};
   for (const d of ["issue", "ct", "dep"]) { const v = V[d] && REP.vstupy.find(x => x.id === V[d]); if (v) protokoly[d] = v.protokol; }
-  return { model, view, kontroly, ct, dep, il, qa, zmeny, trend, zmenyRegistrov, baseline, usudok: O.usudok || {}, protokoly, registreVerzie: Object.fromEntries(["zistenia"].concat(REP_REGISTRE_PROGRAMU).map(d => [d, ((REP.registre || {})[d] || {}).verzia || 0])), tema: O.tema || P.tema || "clean" };
+  if (V.register) { const v = REP.vstupy.find(x => x.id === V.register); if (v) protokoly.register = v.protokol; }
+  return { model, view, an, kontroly, ct, dep, il, qa, zmeny, trend, zmenyRegistrov, baseline, usudok: O.usudok || {}, protokoly, registreVerzie: Object.fromEntries(["zistenia"].concat(REP_REGISTRE_PROGRAMU).map(d => [d, ((REP.registre || {})[d] || {}).verzia || 0])), tema: O.tema || P.tema || "clean" };
 }
 
 // Model staršej snímky plánu k jej vlastnému stavu ku dňu (N24: nie k dnešnému).
@@ -2159,7 +2173,7 @@ function repKrokVstupy(){
   const O = REP.cyklusObsah;
   return '<div class="card" style="padding:10px 14px"><b>Vstupy cyklu</b><div class="csub" style="margin:2px 0 6px">Každý druh vstupu je konkrétny import. Nový import nahrajte v programe a tu ho vyberte. ' +
     'Register zistení sa vedie v portáli — cyklus berie jeho aktuálny stav a uzavretie ho zamkne do snímky.</div>' +
-    Object.keys(REP_DRUHY).filter(d => d !== "zistenia").map(d => {
+    repDruhyVstupov().map(d => {
       const moz = REP.vstupy.filter(v => v.druh === d);
       return '<div class="mfield"><label>' + esc(REP_DRUHY[d]) + '</label><select onchange="repVyberVstup(\'' + d + '\', this.value)"><option value="">— bez —</option>' +
         moz.map(v => '<option value="' + esc(v.id) + '"' + ((O.vstupy || {})[d] === v.id ? " selected" : "") + ">" + esc(v.nazov_suboru + " · " + String(v.nahrane || "").slice(0, 10)) + "</option>").join("") + '</select></div>';
@@ -2185,12 +2199,12 @@ function repKrokKontrola(K){
   if (K.dep) h += '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Závislosti</b><div class="csub" style="margin:2px 0">' +
     K.dep.kpi.aktivne + " aktívnych · " + K.dep.kpi.blokujuce + " blokuje míľnik · " + K.dep.kpi.poTermine + " po termíne · " + K.dep.kpi.bezPrislubu + " bez prísľubu" +
     (K.dep.osireleZIssue.length ? " · Issue Log odkazuje na neexistujúce: " + esc([...new Set(K.dep.osireleZIssue.map(o => o.dep))].join(", ")) : "") + '</div></div>';
-  return h + repKontrolaR4Html(K);
+  return (K.an ? repAnKontrolaHtml(K) : "") + h + repKontrolaR4Html(K);
 }
 
 function repKrokUsudok(K){
   const O = REP.cyklusObsah, us = O.usudok || {}, pz = us.poznamky || {};
-  const auto = repNaratiV(K.model, REP.profil);
+  const auto = K.an ? repAnNaratiV(K.an, K.model) : repNaratiV(K.model, REP.profil);
   const nar = us.naratiV && us.naratiV.text ? us.naratiV.text : "";
   const drahy = K.model.drahy.filter(d => !d.chyba).map(d => {
     const a = repAutoPoznamka(d, REP.profil.fazy).text;
@@ -2202,7 +2216,7 @@ function repKrokUsudok(K){
   const zdroj = us.naratiV && REP_ZDROJ_TXT[us.naratiV.zdroj] && us.naratiV.zdroj !== "rucne" ? ' <span class="csub" style="margin:0">· ' + esc(REP_ZDROJ_TXT[us.naratiV.zdroj]) + "</span>" : "";
   return pren + repAiNavrhHtml(K) + '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Exekutívny súhrn</b>' + zdroj + '<div class="csub" style="margin:2px 0 6px">Prázdne pole = automatický text z dát. Napísaný text má prednosť a vo výstupe je označený ako ručný.</div>' +
     '<textarea rows="5" style="' + REP_TEXTAREA + '" placeholder="' + esc(auto) + '" onchange="repNastavNaratiV(this.value)">' + esc(nar) + '</textarea></div>' +
-    '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Poznámka k oblasti</b><div class="csub" style="margin:2px 0 6px">Jedna veta o skutočnom stave (čo je hotové, čo beží, čo blokuje). Prázdne = automatická poznámka z míľnikov.</div><table style="width:100%">' + drahy + '</table></div>' +
+    (K.an ? repAnCerpanieHtml(K) : '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Poznámka k oblasti</b><div class="csub" style="margin:2px 0 6px">Jedna veta o skutočnom stave (čo je hotové, čo beží, čo blokuje). Prázdne = automatická poznámka z míľnikov.</div><table style="width:100%">' + drahy + '</table></div>') +
     repFinancieHtml() + repKrokUsudokQa(K);
 }
 function repPoznamka(kluc, text){ const u = REP.cyklusObsah.usudok = REP.cyklusObsah.usudok || {}; u.poznamky = u.poznamky || {}; if (text.trim()) u.poznamky[kluc] = text.trim(); else delete u.poznamky[kluc]; }
@@ -2256,7 +2270,7 @@ function repKrokExport(K){
     (chyby.length ? '<span style="color:var(--neg)">' + chyby.length + " problémov rozloženia — PowerPoint, PDF a HTML sú zablokované.</span> " + esc(chyby.slice(0, 3).join("; "))
       : "Roadmapa " + Lr.strany.length + " strán" + (qa ? ", QA report " + Lq.strany.length + " strán" : "") + " — bez problémov rozloženia.") + '</div></div>' +
     '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Výstupy</b><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
-    btn("roadmapa", "⬇ Roadmapa (PPTX)", true, chyby.length || !Lr.strany.length) + btn("qa", "⬇ QA report (PPTX)", false, chyby.length || !qa) +
+    btn("roadmapa", "⬇ " + esc(repAnJe(REP.profil) ? (repSablonaNazov(REP.profil) || "Report") : "Roadmapa") + " (PPTX)", true, chyby.length || !Lr.strany.length) + btn("qa", "⬇ QA report (PPTX)", false, chyby.length || !qa) +
     btn("pdf", "⬇ PDF (celý report)", false, chyby.length) + btn("html", "⬇ HTML report", false, chyby.length) + btn("xlsx", "⬇ Dáta (XLSX)", false, false) + '</div>' +
     '<div class="csub" style="margin:6px 0 0">' + (qa ? "" : "QA report vznikne, keď cyklus má Issue Log, záväzky alebo závislosti, alebo register zistení nie je prázdny. ") +
     "XLSX nesie oblasti, míľniky, registre s výsledkom vyhodnotenia a hárok „Na opravu pre PMO“. HTML report obsahuje len strany reportu, nie vstupy.</div>" +
@@ -2273,7 +2287,7 @@ function ensurePptx(){
 // Jeden výstup ako súbor {blob, nazov} — to isté pre stiahnutie aj prílohu e-mailu.
 async function repSubor(druh, K){
   const kon = REP.cyklus.stav === "koncept" && !REP.verziaSnimka;
-  const meno = (REP.program.kod || "report") + "_" + { roadmapa: "Roadmapa", qa: "QA", pdf: "Report", xlsx: "Data", html: "Report" }[druh] + "_" + REP.cyklus.stav_ku_dnu + (kon ? "_koncept" : "");
+  const meno = (REP.program.kod || "report") + "_" + { roadmapa: repAnJe(REP.profil) ? "Report" : "Roadmapa", qa: "QA", pdf: "Report", xlsx: "Data", html: "Report" }[druh] + "_" + REP.cyklus.stav_ku_dnu + (kon ? "_koncept" : "");
   const lay = balik => {
     const L = repLayout(K.view, K.tema, null, balik ? { balik } : {});
     if (L.problemy.length) throw new Error("rozloženie má problémy: " + L.problemy[0]);
@@ -3619,6 +3633,7 @@ function repAiVstup(K){
   }
   if (K.zmenyRegistrov) v.zmenyRegistrov = Object.assign({}, K.zmenyRegistrov.sumar);
   if (K.trend) v.trend = { body: K.trend.body.map(b => b.stavKuDnu), riadky: K.trend.riadky.filter(r => r.spolu).slice(0, 15).map(r => ({ oblast: r.kratky, faza: r.faza, spolu: r.spolu })) };
+  if (K.an) v.an = repAnAiVstup(K.an);
   return v;
 }
 // Odpoveď sa neberie naslepo: len známe polia, dĺžky a dimenzie, ktoré report má.
@@ -3665,7 +3680,7 @@ function repAiNavrhHtml(K){
   const dim = K.qa ? K.qa.rag : [];
   return '<div class="card" style="padding:10px 14px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b>✨ Návrh textov</b>' +
     '<button class="aabtn' + (N ? "" : " pri") + '"' + (N && N.caka ? " disabled" : "") + ' onclick="repAiNavrh()">' + (N && !N.caka ? "Navrhnúť znova" : "Navrhnúť texty") + "</button></div>" +
-    '<div class="csub" style="margin:2px 0 6px">Model dostane len čísla a termíny reportu s názvami oblastí z profilu — nie texty registrov, mená, poznámky ani financie. Návrh sa prevezme až tlačidlom Použiť; ' +
+    '<div class="csub" style="margin:2px 0 6px">Model dostane len čísla a termíny reportu s názvami oblastí z profilu — nie texty registrov, mená, poznámky ani financie' + (K.an ? " (z registra projektu len počty požiadaviek, hypotéz, rizík a otvorených bodov; z čerpania súčet človekodní)" : "") + ". Návrh sa prevezme až tlačidlom Použiť; " +
     "prevzatý text je v úsudku označený ako AI návrh.</div>" +
     (N && !N.caka ? blok("Exekutívny súhrn", N.naratiV, "naratiV") + blok("Celkový stav (QA)", N.qaNaratiV, "qaNaratiV") +
       dim.map(d => blok("RAG — " + d.nazov, N.rag[d.kluc], "rag", d.kluc)).join("") +
@@ -4170,6 +4185,12 @@ function repPripravenostProgram(){
     out.push(!v ? { kluc: d, nazov: REP_DRUHY[d], stav: "volitelne", text: "nenahraný (nepovinné)", akcia: pis ? "repVyberSubor('" + d + "')" : "" }
       : { kluc: d, nazov: REP_DRUHY[d], stav: repProtokolProblemy(v.protokol) ? "pozor" : "ok", text: repProtokolText(v), akcia: pis ? "repVyberSubor('" + d + "')" : "" });
   }
+  // Šablóna „analytický projekt“ stojí na registri projektu — bez neho má report len plán.
+  if (repAnJe(P)) {
+    const v = repPosledny("register");
+    out.push(!v ? { kluc: "register", nazov: "Register projektu", stav: "treba", text: "nenahraný — požiadavky, hypotézy, riziká a otvorené body (XLSX)", akcia: pis ? "repVyberSubor('register')" : "" }
+      : { kluc: "register", nazov: "Register projektu", stav: repProtokolProblemy(v.protokol) ? "pozor" : "ok", text: repProtokolText(v), akcia: pis ? "repVyberSubor('register')" : "" });
+  }
   const rz = REP.registre && REP.registre.zistenia, zr = rz && rz.obsah ? rz.obsah.riadky.filter(z => z.stav !== "zrusene") : [];
   out.push({ kluc: "zistenia", nazov: "Register zistení", stav: zr.length ? "ok" : "volitelne", akcia: "REP.pohlad='zistenia';repPrekresli()",
     text: zr.length ? zr.length + " zistení, " + zr.filter(z => z.stav === "otvorene" || z.stav === "riesi").length + " otvorených" : "prázdny (nepovinné)" });
@@ -4192,7 +4213,8 @@ function repPripravenostHtml(pol){
 function repPripravenostCyklus(K){
   const O = REP.cyklusObsah, V = O.vstupy || {}, us = O.usudok || {}, Q = K.qa, out = [];
   const nReg = ["issue", "ct", "dep"].filter(d => V[d]).length;
-  out.push({ kluc: "vstupy", nazov: "Vstupy", stav: V.plan ? "ok" : "treba", text: V.plan ? "plán + " + nReg + " z 3 registrov" : "chýba plán", krok: "vstupy" });
+  if (K.an) out.push({ kluc: "vstupy", nazov: "Vstupy", stav: !V.plan ? "treba" : V.register ? "ok" : "pozor", text: !V.plan ? "chýba plán" : V.register ? "plán + register projektu" : "plán bez registra projektu", krok: "vstupy" });
+  else out.push({ kluc: "vstupy", nazov: "Vstupy", stav: V.plan ? "ok" : "treba", text: V.plan ? "plán + " + nReg + " z 3 registrov" : "chýba plán", krok: "vstupy" });
   const ch = K.kontroly.filter(k => k.uroven === "chyba").length, up = K.kontroly.filter(k => k.uroven === "upozornenie").length;
   out.push({ kluc: "kontrola", nazov: "Kontrola dát", stav: ch ? "chyba" : up ? "pozor" : "ok", text: ch ? ch + " chýb" : up ? up + " upozornení" : "bez nálezov", krok: "kontrola" });
   const ragBez = Q ? Q.rag.filter(d => d.prebite && !((us.rag || {})[d.kluc] || {}).komentar).length : 0;
@@ -4217,6 +4239,7 @@ function repPripravenostCyklusHtml(K){
 function repRozpoznajDruh(X, data, nazov){
   if (/\.(xml|mpp)$/i.test(nazov || "")) return "plan";
   const wb = X.read(data, { type: data instanceof ArrayBuffer ? "array" : "buffer", cellDates: false });
+  if (repAnJeRegister(wb.SheetNames)) return "register";
   const meno = repNorm(nazov || ""), riadky = {};
   for (const m of wb.SheetNames.slice(0, 12)) riadky[m] = X.utils.sheet_to_json(wb.Sheets[m], { header: 1, raw: true, defval: "", blankrows: true }).slice(0, 15);
   let naj = null;
@@ -5155,4 +5178,715 @@ function repDiagZapni(zap){
   v.snimky = v.snimky || {};
   for (const k of REP_DIAG_SNIMKY) { if (zap) v.snimky[k] = true; else delete v.snimky[k]; }
   repPrekresli();
+}
+// ═══ 45. Šablóna reportu „analytický projekt“ (R15, č. 351) ═══════
+// Druhý typ reportu popri programovej roadmape: projekt, ktorý zbiera dátové
+// požiadavky, overuje na nich hypotézy a odovzdáva výstupy po krokoch schvaľovania.
+// Plán takého projektu nemáva míľniky, takže roadmapa by bola prázdna. Typ je
+// všeobecný; ako šablónu volá tím (názov v reporte a v súboroch), je ÚDAJ profilu
+// (profil.sablona.nazov) — v kóde žiadny klient ani projekt nie je (D12).
+// Reťaz ostáva: import → repAnModel → repAnSnimky (view) → REP_LAYOUTY → zapisovače.
+const REP_SABLONY = { standard: "Programová roadmapa", analyticky: "Analytický projekt — požiadavky, hypotézy, výstupy po krokoch" };
+function repAnJe(P){ return !!(P && P.sablona && P.sablona.typ === "analyticky"); }
+function repSablonaNazov(P){ return (P && P.sablona && String(P.sablona.nazov || "").trim()) || ""; }
+// Druhy vstupov, ktoré program ponúka: register projektu len šablóne, ktorá ho číta
+// (alebo keď už nahratý je) — ostatným programom by bol riadok navyše.
+function repDruhyVstupov(){
+  return Object.keys(REP_DRUHY).filter(d => d !== "zistenia" && (d !== "register" || repAnJe(REP.profil) || repAnJe(REP.profilNavrh) || !!repPosledny("register")));
+}
+
+// ── Import registra projektu: hárky podľa názvu, stĺpce podľa hlavičky ──
+const REP_AN_HARKY = {
+  rozdiel: { harok: ["rozdiel"], stlpce: { id: ["dp", "id", "kod"], popis: ["popis", "nazov", "poziadavka"] } },
+  poziadavky: { harok: ["poziadav"], stlpce: { id: ["dp", "id", "kod"], popis: ["popis", "nazov", "poziadavka"], priorita: ["priorita"], vlna: ["vlna"],
+    terminPotvrdeny: ["termin potvrdeny"], termin: ["termin navrh", "termin"], stav: ["stav"], dovernost: ["dovernost"], podoba: ["podoba dat", "podoba"] } },
+  hypotezy: { harok: ["hypotez"], stlpce: { id: ["id", "kod"], nazov: ["nazov", "hypoteza"], stav: ["stav"], skupina: ["skupina", "oblast"], priorita: ["priorita gr", "priorita"], dp: ["dp", "datove poziadavky", "poziadavky"] } },
+  rizika: { harok: ["rizik"], stlpce: { id: ["id", "kod"], popis: ["popis", "riziko", "nazov"], p: ["p", "pravdepodobnost"], d: ["d", "dopad"], opatrenie: ["opatrenie"], vlastnik: ["vlastnik"], stav: ["stav"] } },
+  body: { harok: ["otvoren", "blokac"], stlpce: { id: ["id", "kod"], otazka: ["otazka", "popis", "bod", "nazov"], kto: ["rozhodovatel", "zodpovedny", "vlastnik"], termin: ["termin"], stav: ["stav"] } } };
+const REP_AN_HARKY_NAZOV = { poziadavky: "požiadavky", hypotezy: "hypotézy", rizika: "riziká", body: "otvorené body" };
+function repAnHlava(h){ return repNorm(h).replace(/_/g, " ").replace(/\s+/g, " ").trim(); }
+// Stĺpce hárku: najprv presná zhoda názvu, potom začiatok — a každý stĺpec len raz.
+function repAnStlpce(riadok, def){
+  const hl = riadok.map(repAnHlava), mapa = {}, pouzite = new Set();
+  for (const presne of [true, false]) for (const k of Object.keys(def.stlpce)) {
+    if (mapa[k] != null) continue;
+    for (const kand of def.stlpce[k]) {
+      const i = hl.findIndex((h, j) => !pouzite.has(j) && h && (presne ? h === kand : h.indexOf(kand) === 0));
+      if (i >= 0) { mapa[k] = i; pouzite.add(i); break; }
+    }
+  }
+  return mapa;
+}
+function repAnStupen(v){
+  const s = repNorm(v);
+  if (!s) return "";
+  if (s === "v" || s === "h" || s === "3" || s.indexOf("vysok") === 0 || s.indexOf("high") === 0) return "V";
+  if (s === "s" || s === "m" || s === "2" || s.indexOf("stred") === 0 || s.indexOf("med") === 0) return "S";
+  if (s === "n" || s === "l" || s === "1" || s.indexOf("nizk") === 0 || s.indexOf("low") === 0) return "N";
+  return "";
+}
+function repAnRegisterZXlsx(X, data){
+  const wb = X.read(data, { type: data instanceof ArrayBuffer ? "array" : "buffer", cellDates: false });
+  const out = { poziadavky: [], hypotezy: [], rizika: [], body: [], prehlad: {}, protokol: { harky: {}, preskoceneHarky: [], riadky: 0, duplicitneId: [], prazdnyStav: 0, bezHlavicky: [] } };
+  const txt = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+  const videne = {};
+  for (const m of wb.SheetNames) {
+    const nm = repAnHlava(m);
+    const R = X.utils.sheet_to_json(wb.Sheets[m], { header: 1, raw: true, defval: "", blankrows: false });
+    if (nm.indexOf("prehlad") >= 0) {
+      for (const r of R) {
+        const k = repAnHlava(r[0]), c = Number(String(r[1]).replace(",", "."));
+        if (!k || !Number.isFinite(c) || c <= 0) continue;
+        if (k.indexOf("hranica") >= 0) out.prehlad.mdHranica = c;
+        else if (k.indexOf("limit") >= 0) out.prehlad.mdLimit = c;
+      }
+      continue;
+    }
+    const druh = Object.keys(REP_AN_HARKY).find(k => REP_AN_HARKY[k].harok.some(h => nm.indexOf(h) >= 0));
+    if (!druh) { if (R.length) out.protokol.preskoceneHarky.push(m); continue; }
+    const def = REP_AN_HARKY[druh];
+    let hi = -1, mapa = null;
+    R.slice(0, 10).forEach((r, i) => { const mp = repAnStlpce(r.map(String), def); if (mp.id != null && (!mapa || Object.keys(mp).length > Object.keys(mapa).length)) { mapa = mp; hi = i; } });
+    if (!mapa || Object.keys(mapa).length < 2) { if (R.length) out.protokol.bezHlavicky.push(m); continue; }
+    const B = (r, k) => (mapa[k] == null ? "" : r[mapa[k]]);
+    const ciel = druh === "rozdiel" ? "poziadavky" : druh;
+    let n = 0;
+    for (const r of R.slice(hi + 1)) {
+      const id = txt(B(r, "id")).toUpperCase();
+      if (!id) continue;
+      const kluc = ciel + "|" + id;
+      if (videne[kluc]) { out.protokol.duplicitneId.push(id); continue; }
+      videne[kluc] = true; n++;
+      if (ciel === "poziadavky") {
+        const t = repDatumZBunky(B(r, "terminPotvrdeny")).datum || repDatumZBunky(B(r, "termin")).datum;
+        out.poziadavky.push({ id, popis: txt(B(r, "popis")), priorita: txt(B(r, "priorita")), vlna: txt(B(r, "vlna")), termin: t || null, stav: txt(B(r, "stav")),
+          dovernost: txt(B(r, "dovernost")), podoba: txt(B(r, "podoba")), mimo: druh === "rozdiel" });
+      } else if (ciel === "hypotezy") {
+        out.hypotezy.push({ id, nazov: txt(B(r, "nazov")), stav: txt(B(r, "stav")), skupina: txt(B(r, "skupina")), priorita: txt(B(r, "priorita")), dp: repTokeny(B(r, "dp")).map(x => x.toUpperCase()) });
+      } else if (ciel === "rizika") {
+        const x = { id, popis: txt(B(r, "popis")), p: repAnStupen(B(r, "p")), d: repAnStupen(B(r, "d")), opatrenie: txt(B(r, "opatrenie")), vlastnik: txt(B(r, "vlastnik")), stav: txt(B(r, "stav")) };
+        if (!x.stav) out.protokol.prazdnyStav++;
+        out.rizika.push(x);
+      } else {
+        const d = repDatumZBunky(B(r, "termin"));
+        const x = { id, otazka: txt(B(r, "otazka")), kto: txt(B(r, "kto")), termin: d.datum || null, terminText: d.datum ? "" : txt(d.text), stav: txt(B(r, "stav")), druh: nm.indexOf("blokac") >= 0 ? "Blokácia" : "Otvorený bod" };
+        if (!x.stav) out.protokol.prazdnyStav++;
+        out.body.push(x);
+      }
+    }
+    out.protokol.harky[ciel] = (out.protokol.harky[ciel] || 0) + n;
+    out.protokol.riadky += n;
+  }
+  return out;
+}
+function repAnProtokolText(p){
+  p = p || {};
+  const k = Object.keys(REP_AN_HARKY_NAZOV).filter(d => (p.harky || {})[d]).map(d => p.harky[d] + " " + REP_AN_HARKY_NAZOV[d]);
+  if (!k.length) k.push("žiadny rozpoznaný hárok");
+  if ((p.duplicitneId || []).length) k.push(p.duplicitneId.length + " duplicitných ID");
+  if (p.prazdnyStav) k.push(p.prazdnyStav + "× prázdny stav (číta sa ako otvorené)");
+  if ((p.bezHlavicky || []).length) k.push("bez hlavičky: " + p.bezHlavicky.join(", "));
+  return k.join(" · ");
+}
+// Register projektu spozná appka podľa hárkov: požiadavky + (hypotézy alebo riziká).
+function repAnJeRegister(mena){
+  const n = mena.map(repAnHlava), ma = h => n.some(x => x.indexOf(h) >= 0);
+  return ma("poziadav") && (ma("hypotez") || ma("rizik"));
+}
+
+// ── Model: plán (stav, termíny) × register (atribúty, väzby) ─────
+// „KÓD | text“ alebo „KÓD: text“ na začiatku názvu úlohy.
+function repAnKod(nazov){
+  const s = String(nazov || "").trim(), m = s.match(/^([A-Za-z]{1,4}-?[0-9]{1,3}[a-z]?)\s*[|:]\s*(.*)$/);
+  return m ? { kod: m[1].toUpperCase(), text: m[2].trim() } : { kod: "", text: s };
+}
+const REP_AN_MESIACE = ["januar", "februar", "marec", "april", "maj", "jun", "jul", "august", "september", "oktober", "november", "december"];
+function repAnModel(plan, profil, reg, stav, cerpanie){
+  const vsetky = plan.ulohy.filter(u => u.uroven >= 1 && String(u.nazov || "").trim())
+    .map(u => ({ uid: u.uid, nazov: String(u.nazov).trim(), uroven: u.uroven, pct: u.pct || 0, s: String(u.start || "").slice(0, 10), f: String(u.finish || "").slice(0, 10) }));
+  const prazdne = vsetky.filter(u => u.nazov.charAt(0) === "<");
+  const U = vsetky.filter(u => u.nazov.charAt(0) !== "<");
+  const ZAC = String((plan.projekt && plan.projekt.start) || "").slice(0, 10) || U.map(u => u.s).filter(Boolean).sort()[0] || "";
+  const deti = new Map(), rodic = new Map(), zas = [];
+  for (const u of U) {
+    while (zas.length && zas[zas.length - 1].uroven >= u.uroven) zas.pop();
+    const r = zas[zas.length - 1] || null;
+    rodic.set(u, r);
+    if (r) { if (!deti.has(r)) deti.set(r, []); deti.get(r).push(u); }
+    zas.push(u);
+  }
+  const D = u => deti.get(u) || [];
+  const listy = u => (D(u).length ? D(u).flatMap(listy) : [u]);
+  // úloha bez termínu: plánovač ju nechal na začiatku projektu s nulovým trvaním
+  const nenapl = u => !(u.pct > 0) && !!ZAC && u.s === ZAC && u.f === ZAC;
+  const poT = u => u.pct < 100 && !!u.f && u.f < stav && !nenapl(u);
+
+  // dátové požiadavky: stav z plánu, termín a atribúty z registra
+  const regP = new Map(); for (const r of (reg && reg.poziadavky) || []) regP.set(r.id, r);
+  const predpony = {}; for (const id of regP.keys()) { const p = id.replace(/[0-9]+[A-Z]?$/, ""); if (p) predpony[p] = (predpony[p] || 0) + 1; }
+  const pred = Object.keys(predpony).sort((a, b) => predpony[b] - predpony[a])[0] || "";
+  const jeP = u => { if (D(u).length) return false; const k = repAnKod(u.nazov).kod; return !!k && (regP.has(k) || (!!pred && k.indexOf(pred) === 0)); };
+  const prijataStav = s => { const n = repNorm(s); return n.indexOf("prijat") === 0 || n.indexOf("dodan") === 0 || n.indexOf("komplet") === 0 || n.indexOf("hotov") === 0; };
+  const skup = [], skupPodla = new Map();
+  const skupina = (kluc, nazov, uloha) => { if (!skupPodla.has(kluc)) { const g = { nazov, uid: uloha ? uloha.uid : null, polozky: [] }; skupPodla.set(kluc, g); skup.push(g); } return skupPodla.get(kluc); };
+  const vPlane = new Set();
+  for (const u of U) if (jeP(u)) {
+    const k = repAnKod(u.nazov), x = regP.get(k.kod), r = rodic.get(u);
+    vPlane.add(k.kod);
+    skupina(r || "bez", r ? r.nazov : "Požiadavky", r).polozky.push({ id: k.kod, popis: k.text || (x ? x.popis : ""), prijata: u.pct >= 100 || !!(x && prijataStav(x.stav)), termin: x ? x.termin : null,
+      dovernost: x ? x.dovernost : "", podoba: x ? x.podoba : "", vRegistri: !!x && !x.mimo, vPlane: true });
+  }
+  const lenReg = [...regP.values()].filter(r => !vPlane.has(r.id) && !r.mimo);
+  for (const r of lenReg) skupina(vPlane.size ? "len-register" : "vlna:" + r.vlna, vPlane.size ? "Len v registri (v pláne chýba)" : (r.vlna ? "Vlna " + r.vlna : "Požiadavky"), null)
+    .polozky.push({ id: r.id, popis: r.popis, prijata: prijataStav(r.stav), termin: r.termin, dovernost: r.dovernost, podoba: r.podoba, vRegistri: true, vPlane: false });
+  for (const g of skup) {
+    const poc = {}; for (const p of g.polozky) if (p.termin) poc[p.termin] = (poc[p.termin] || 0) + 1;
+    g.termin = Object.keys(poc).sort((a, b) => poc[b] - poc[a] || (a < b ? -1 : 1))[0] || null;
+    for (const p of g.polozky) { if (!p.termin) p.termin = g.termin; p.po = !p.prijata && !!p.termin && p.termin < stav; }
+    g.spolu = g.polozky.length; g.prijate = g.polozky.filter(p => p.prijata).length; g.po = g.polozky.filter(p => p.po).length;
+  }
+  const DP = skup.flatMap(g => g.polozky), dpPodla = new Map(DP.map(d => [d.id, d]));
+
+  // hypotézy: pripravená = všetky dátové požiadavky, na ktorých stojí, sú prijaté
+  const HYP = ((reg && reg.hypotezy) || []).map(r => {
+    const dp = r.dp || [], prij = dp.filter(d => (dpPodla.get(d) || {}).prijata), s = repNorm(r.stav), seg = r.id.split("-");
+    const overena = s.indexOf("potvrden") === 0 || s.indexOf("vyvraten") === 0 || s.indexOf("overen") === 0;
+    return { id: r.id, nazov: r.nazov, oblast: seg.length >= 3 ? seg[1] : (r.skupina || "—"), priorita: r.priorita, dp, prijate: prij.length, chyba: dp.filter(d => !prij.includes(d)),
+      nezname: dp.filter(d => !dpPodla.has(d)), overena, pripravena: !overena && dp.length > 0 && prij.length === dp.length, ciastocne: !overena && prij.length > 0 && prij.length < dp.length };
+  });
+  for (const d of DP) d.hypotez = HYP.filter(h => h.dp.includes(d.id)).length;
+
+  // riziká a otvorené body; prázdny stav sa číta ako otvorený
+  const zavrete = s => { const n = repNorm(s); return ["uzavret", "zrusen", "vyries", "rozhodnut", "closed", "done"].some(k => n.indexOf(k) === 0); };
+  const RIZ = ((reg && reg.rizika) || []).filter(r => !zavrete(r.stav));
+  const vaha = r => ({ V: 3, S: 2, N: 1 }[r.p] || 0) * 10 + ({ V: 3, S: 2, N: 1 }[r.d] || 0);
+  RIZ.sort((a, b) => vaha(b) - vaha(a));
+  // slovný termín: „ihneď“ a „N. týždeň“ sa rátajú od začiatku plánu
+  const terminBodu = b => {
+    if (b.termin) return b.termin;
+    const t = repNorm(b.terminText);
+    if (!t || !ZAC) return null;
+    if (t.indexOf("ihned") === 0 || t.indexOf("okamzit") === 0) return ZAC;
+    const m = t.match(/([0-9]{1,2})\. ?tyzd/);
+    return m ? repPlusDni(ZAC, 7 * (+m[1]) - 1) : null;
+  };
+  const BODY = ((reg && reg.body) || []).filter(b => !zavrete(b.stav)).map(b => { const t = terminBodu(b); return { id: b.id, druh: b.druh, otazka: b.otazka, kto: b.kto, termin: b.termin ? repDMR(b.termin) : (b.terminText || "—"), po: !!t && t < stav }; });
+  BODY.sort((a, b) => (b.po ? 1 : 0) - (a.po ? 1 : 0));
+
+  // matica výstupov: súrodenci, ktorých kroky (podúlohy) sa opakujú pod rovnakým názvom
+  const bunka = c => (!c ? null : { stav: c.pct >= 100 ? "hotove" : nenapl(c) ? "bez" : c.pct > 0 ? "prebieha" : "plan", pct: c.pct, f: c.f, jedenDen: c.s === c.f, po: poT(c) });
+  const kandidati = new Map();
+  for (const u of U) { const d = D(u); if (d.length >= 2 && d.every(c => !D(c).length) && !d.some(jeP)) { const r = rodic.get(u); if (r) { if (!kandidati.has(r)) kandidati.set(r, []); kandidati.get(r).push(u); } } }
+  const matice = [], vMatici = new Set();
+  for (const [r, riad] of kandidati) {
+    if (riad.length < 2) continue;
+    const poc = new Map(), por = [], meno = {};
+    for (const v of riad) for (const c of D(v)) { const n = repNorm(c.nazov); if (!poc.has(n)) { poc.set(n, new Set()); por.push(n); meno[n] = c.nazov; } poc.get(n).add(v); }
+    const kroky = por.filter(n => poc.get(n).size >= Math.max(2, Math.ceil(riad.length / 2)));
+    if (kroky.length < 2 || kroky.length > 8) continue;
+    const riadky = riad.filter(v => D(v).some(c => kroky.includes(repNorm(c.nazov)))).map(v => {
+      const k = repAnKod(v.nazov); vMatici.add(v);
+      return { uid: v.uid, kod: k.kod, nazov: k.kod ? k.text : v.nazov, cely: v.nazov, pct: v.pct, f: v.f, nenapl: nenapl(v), po: !nenapl(v) && listy(v).some(poT),
+        kroky: kroky.map(n => bunka(D(v).find(c => repNorm(c.nazov) === n) || null)) };
+    });
+    matice.push({ uid: r.uid, nazov: r.nazov, kroky: kroky.map(n => meno[n]), riadky });
+  }
+  const VYST = matice.flatMap(m => m.riadky);
+
+  // pravidelné dodávky: podúlohy „spoločný názov - obdobie“
+  const serie = [], vSerii = new Set();
+  for (const u of U) {
+    const d = D(u);
+    if (d.length < 2 || vMatici.has(u) || d.some(c => D(c).length) || d.some(jeP)) continue;
+    const cast = d.map(c => { const i = c.nazov.lastIndexOf(" - "); return i > 0 ? [c.nazov.slice(0, i).trim(), c.nazov.slice(i + 3).trim()] : null; });
+    if (cast.some(x => !x) || new Set(cast.map(x => repNorm(x[0]))).size !== 1) continue;
+    const k = repAnKod(u.nazov); vSerii.add(u);
+    serie.push({ uid: u.uid, kod: k.kod, nazov: k.kod ? k.text : u.nazov, cely: u.nazov, pct: u.pct, body: d.map((c, i) => ({ popis: cast[i][1], f: c.f, hot: c.pct >= 100, po: poT(c), nenapl: nenapl(c) })) });
+  }
+
+  // čerpanie človekodní z hodín Pracovného výkazu (snímka v úsudku cyklu)
+  const nast = profil.an || {}, hodDen = +nast.hodinDen > 0 ? +nast.hodinDen : 8;
+  const mdLimit = +nast.mdLimit || (reg && +reg.prehlad.mdLimit) || 0, mdHranica = +nast.mdHranica || (reg && +reg.prehlad.mdHranica) || 0;
+  const md1 = h => Math.round(10 * h / hodDen) / 10;
+  const mesiace = cerpanie && cerpanie.mesiace ? Object.keys(cerpanie.mesiace).sort().map(m => ({ mesiac: m, hodiny: +cerpanie.mesiace[m] || 0, md: md1(+cerpanie.mesiace[m] || 0) })) : null;
+  const hodSpolu = mesiace ? mesiace.reduce((s, m) => s + m.hodiny, 0) : null;
+  const cerp = { nacitane: mesiace ? (cerpanie.nacitane || null) : null, doDna: mesiace ? (cerpanie.doDna || null) : null, mesiace: mesiace || [], hodiny: hodSpolu, md: mesiace ? md1(hodSpolu) : null, mdLimit, mdHranica, hodDen };
+
+  // harmonogram prehľadu: skupiny a oblasti profilu, s číslami požiadaviek a bodmi dodávok
+  const podlaUid = new Map(U.map(u => [u.uid, u])), skupUid = new Map(skup.filter(g => g.uid != null).map(g => [g.uid, g])), serieUid = new Map(serie.map(s => [s.uid, s]));
+  const gantt = [];
+  for (const s of profil.skupiny || []) {
+    const ob = (profil.oblasti || []).filter(o => o.skupina === s.kluc && o.zobrazit !== false).map(o => ({ o, u: podlaUid.get((o.uids || [])[0]) })).filter(x => x.u);
+    if (!ob.length) continue;
+    gantt.push({ skupina: s.nazov });
+    for (const { o, u } of ob) {
+      const g = skupUid.get(u.uid), se = serieUid.get(u.uid), nazov = o.nazov || u.nazov;
+      if (g) gantt.push({ nazov, pct: g.spolu ? Math.round(100 * g.prijate / g.spolu) : 0, s: u.s, f: g.termin || u.f, po: g.po > 0, pozn: g.prijate + " / " + g.spolu + (g.termin ? "" : " · termín v registri chýba") });
+      else if (se && se.body.some(b => !b.nenapl)) gantt.push({ nazov, pct: u.pct, body: se.body.filter(b => !b.nenapl).map(b => ({ d: b.f, hot: b.hot, po: b.po })) });
+      else if (nenapl(u)) gantt.push({ nazov, pct: 0, nenapl: true });
+      else gantt.push({ nazov, pct: u.pct, s: u.s, f: u.f, po: listy(u).some(poT) });
+    }
+  }
+  const konce = U.filter(u => !nenapl(u) && u.f).map(u => u.f).concat(skup.map(g => g.termin).filter(Boolean)).sort();
+  const mesKoniec = d => { const m = new Date(repMs(d)); return new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)).toISOString().slice(0, 10); };
+  const osOd = (ZAC || stav).slice(0, 8) + "01";
+  let osDo = mesKoniec(repMax(konce[konce.length - 1] || stav, stav));
+  if (repDni(osOd, osDo) > 730) osDo = repPlusDni(osOd, 730);
+
+  // najbližšie týždne: nehotové úlohy s termínom; požiadavky zhrnuté po skupinách
+  const kde = u => { for (let r = rodic.get(u); r; r = rodic.get(r)) { const k = repAnKod(r.nazov).kod; if (k) return k; } return ""; };
+  const najblizsie = U.filter(u => !D(u).length && u.pct < 100 && !nenapl(u) && !jeP(u) && !!u.f && repDni(stav, u.f) <= 28)
+    .map(u => ({ datum: u.f, dni: repDni(stav, u.f), co: u.nazov, kde: kde(u), pct: u.pct }))
+    .concat(skup.filter(g => g.termin && g.prijate < g.spolu && repDni(stav, g.termin) <= 28).map(g => ({ datum: g.termin, dni: repDni(stav, g.termin), co: g.nazov + ": " + (g.spolu - g.prijate) + " neprijatých požiadaviek", kde: "", pct: Math.round(100 * g.prijate / g.spolu) })))
+    .sort((a, b) => (a.datum < b.datum ? -1 : a.datum > b.datum ? 1 : 0));
+
+  // nesúlady plánu a registra — report ich zviditeľní, neopravuje
+  const kontroly = [], K = (nalez, vPlane2, vReg, dosledok) => kontroly.push({ nalez, plan: vPlane2, register: vReg, dosledok });
+  if (!reg) K("Register projektu", "—", "v cykle nie je vybraný", "Report nemá strany požiadaviek, hypotéz, rizík ani otvorených bodov.");
+  else {
+    const lenPlan = DP.filter(d => !d.vRegistri).map(d => d.id);
+    if (lenPlan.length || lenReg.length) K("Počet dátových požiadaviek", vPlane.size + " úloh" + (lenPlan.length ? " (mimo registra: " + lenPlan.slice(0, 8).join(", ") + ")" : ""),
+      [...regP.values()].filter(r => !r.mimo).length + " riadkov" + (lenReg.length ? " (mimo plánu: " + lenReg.slice(0, 8).map(r => r.id).join(", ") + ")" : ""), "Report počíta " + DP.length + " požiadaviek — zjednoťte plán a register.");
+    const bezStavu = [...regP.values()].filter(r => !r.stav).length;
+    if (vPlane.size && bezStavu) K("Stav dátových požiadaviek", DP.filter(d => d.vPlane && d.prijata).length + " úloh na 100 %", bezStavu + " riadkov bez stavu", "Report berie stav z plánu; register ho nepotvrdzuje.");
+    const bezTerminu = skup.filter(g => !g.termin && g.prijate < g.spolu);
+    if (bezTerminu.length) K("Termíny požiadaviek", "—", "bez termínu: " + bezTerminu.map(g => g.nazov).join(", "), "Bez termínu sa požiadavka nikdy neukáže ako oneskorená.");
+    const nezname = [...new Set(HYP.flatMap(h => h.nezname))];
+    if (nezname.length) K("Hypotézy odkazujú na neznáme požiadavky", "—", nezname.slice(0, 10).join(", "), "Takú hypotézu report nikdy neoznačí ako pripravenú.");
+    if (reg.protokol && reg.protokol.prazdnyStav) K("Stavy v registri", "—", reg.protokol.prazdnyStav + " rizík a otvorených bodov bez stavu", "Prázdny stav sa číta ako otvorený.");
+  }
+  const bezT = VYST.filter(v => v.nenapl);
+  if (bezT.length) K("Výstupy bez termínov", bezT.length + " z " + VYST.length + " má všetky úlohy na začiatku projektu (" + repDM(ZAC) + ")", "—", "Koniec projektu ani kritická cesta sa nedajú spoľahlivo vyhodnotiť.");
+  if (!plan.ulohy.some(u => u.milnik)) K("Míľniky", "plán nemá ani jeden", "—", "Kroky výstupov sa čítajú podľa názvu úloh.");
+  if (prazdne.length) K("Prázdna úloha", prazdne.length + "× úloha bez mena („" + prazdne[0].nazov + "“)", "—", "Report ju vynecháva; v pláne ju treba zmazať.");
+  if (!mesiace) K("Čerpanie človekodní", "plán nenesie prácu ani náklady", mdLimit ? "limit " + mdLimit + " MD" : "—", "Strana čerpania je bez skutočnosti, kým sa v Úsudku nenačítajú hodiny z Pracovného výkazu.");
+
+  const dodPo = serie.flatMap(s => s.body.filter(b => b.po).map(b => ({ nazov: (s.kod || s.nazov) + " · " + b.popis, f: b.f })));
+  const pocty = { dp: DP.length, dpPrijate: DP.filter(d => d.prijata).length, dpPo: DP.filter(d => d.po).length,
+    hyp: HYP.length, hypOverene: HYP.filter(h => h.overena).length, hypPripravene: HYP.filter(h => h.pripravena).length, hypCiastocne: HYP.filter(h => h.ciastocne).length,
+    vyst: VYST.length, vystAkcept: VYST.filter(v => v.pct >= 100).length, vystNenapl: bezT.length, vystPo: VYST.filter(v => v.po).length,
+    riz: RIZ.length, rizVV: RIZ.filter(r => r.p === "V" && r.d === "V").length, body: BODY.length, bodyPo: BODY.filter(b => b.po).length, dodavkyPo: dodPo.length };
+  pocty.hypBezDat = pocty.hyp - pocty.hypOverene - pocty.hypPripravene - pocty.hypCiastocne;
+  return { stav, zaciatok: ZAC, maRegister: !!reg, pocetUloh: U.length, skupiny: skup, poziadavky: DP, hypotezy: HYP, rizika: RIZ, body: BODY, matice, serie, cerpanie: cerp, gantt, os: { od: osOd, do: osDo }, najblizsie, kontroly, dodavkyPo: dodPo, pocty };
+}
+
+// Automatický text súhrnu — len čísla modelu; ručný alebo AI text má prednosť.
+function repAnNaratiV(an, model){
+  const p = an.pocty, v = [];
+  v.push("K " + repDMR(an.stav) + " je postup podľa plánu " + model.program.pct + " %.");
+  if (p.dp) v.push("Z " + p.dp + " dátových požiadaviek je prijatých " + p.dpPrijate + (p.dpPo ? " a " + p.dpPo + " je po termíne." : "; žiadna nie je po termíne."));
+  if (p.hyp) v.push("Z " + p.hyp + " hypotéz je overených " + p.hypOverene + ", pripravených na overenie " + p.hypPripravene + " a čiastočne pokrytých dátami " + p.hypCiastocne + ".");
+  if (p.vyst) v.push("Akceptovaných výstupov je " + p.vystAkcept + " z " + p.vyst + (p.vystNenapl ? "; " + p.vystNenapl + " zatiaľ nemá v pláne termíny." : "."));
+  if (p.body) v.push("Na rozhodnutie čaká " + p.body + " otvorených bodov" + (p.bodyPo ? ", z toho " + p.bodyPo + " po termíne." : "."));
+  const c = an.cerpanie;
+  if (c.md != null) v.push("Vyčerpaných je " + repAnCislo(c.md) + " MD" + (c.mdLimit ? " z limitu " + c.mdLimit + " MD." : "."));
+  return v.join(" ");
+}
+function repAnCislo(x){ return String(Math.round(x * 10) / 10).replace(".", ","); }
+
+// View: snímky šablóny (balík „roadmapa“ — tie isté tlačidlá exportu a výber strán).
+function repAnSnimky(an, model, kontext, vybrane){
+  const us = (kontext.cyklus || {}).usudok || {}, p = an.pocty, c = an.cerpanie, S = [];
+  const zdrojPlan = "MS Project · " + an.pocetUloh + " úloh", zdroj = "Zdroj: " + zdrojPlan + (an.maRegister ? " · register projektu" : "");
+  const kpiMd = { typ: "cerpanie", popis: "Čerpanie MD", hodnota: (c.md == null ? "—" : repAnCislo(c.md)) + (c.mdLimit ? " / " + c.mdLimit : ""), pct: c.md != null && c.mdLimit ? Math.min(100, Math.round(100 * c.md / c.mdLimit)) : null,
+    sub: c.md == null ? "hodiny z výkazu nie sú načítané" : "z Pracovného výkazu do " + repDM(c.doDna || an.stav), akcent: c.md == null ? "textSec" : c.mdLimit && c.md > c.mdLimit ? "red" : c.mdHranica && c.md >= c.mdHranica ? "amber" : "green" };
+  const kpi = [{ typ: "postup", popis: "Postup podľa plánu", hodnota: model.program.pct + " %", pct: model.program.pct, sub: String(model.program.metoda).split(" (")[0] }];
+  if (p.dp) kpi.push({ typ: "dp", popis: "Dátové požiadavky prijaté", hodnota: p.dpPrijate + " / " + p.dp, sub: p.dpPo + " po termíne", akcent: p.dpPo ? "red" : "green" });
+  if (p.hyp) kpi.push({ typ: "hyp", popis: "Hypotézy overené", hodnota: p.hypOverene + " / " + p.hyp, sub: p.hypPripravene + " pripravených na overenie", akcent: "textSec" });
+  if (p.vyst) kpi.push({ typ: "vyst", popis: "Výstupy akceptované", hodnota: p.vystAkcept + " / " + p.vyst, sub: p.vystNenapl ? p.vystNenapl + " bez termínov v pláne" : "všetky majú termíny", akcent: p.vystNenapl ? "amber" : "green" });
+  if (an.maRegister) kpi.push({ typ: "riz", popis: "Riziká vysoké × vysoké", hodnota: String(p.rizVV), sub: "z " + p.riz + " otvorených", akcent: p.rizVV ? "red" : "green" },
+    { typ: "body", popis: "Otvorené rozhodnutia", hodnota: String(p.body), sub: p.bodyPo + " po termíne", akcent: p.bodyPo ? "amber" : "green" });
+  else kpi.push(kpiMd);
+  S.push({ kluc: "prehlad", typ: "anPrehlad", nazov: "Prehľad a harmonogram", zahrnuta: vybrane("prehlad"), kpi: kpi.slice(0, 6), gantt: an.gantt, os: an.os, zdroj });
+
+  const pozornost = [];
+  for (const g of an.skupiny) if (g.po) pozornost.push({ kratky: "Dáta: " + g.nazov, dovod: g.po + " z " + g.spolu + " po termíne " + repDM(g.termin), zavaznost: "vysoka" });
+  if (p.hyp && !p.hypPripravene && p.hypOverene < p.hyp) pozornost.push({ kratky: "Hypotézy", dovod: "žiadna nie je pripravená na overenie", zavaznost: p.dpPo ? "vysoka" : "stredna" });
+  if (p.vystNenapl) pozornost.push({ kratky: "Výstupy bez termínov", dovod: p.vystNenapl + " z " + p.vyst + " nie je naplánovaných", zavaznost: "vysoka" });
+  for (const v of an.matice.flatMap(m => m.riadky).filter(v => v.po)) pozornost.push({ kratky: v.kod || v.nazov, dovod: "krok po termíne, " + v.pct + " % hotové", zavaznost: "vysoka" });
+  for (const d of an.dodavkyPo) pozornost.push({ kratky: d.nazov, dovod: "termín " + repDM(d.f) + " uplynul", zavaznost: "stredna" });
+  if (p.bodyPo) pozornost.push({ kratky: "Rozhodnutia", dovod: p.bodyPo + " po termíne, " + p.body + " otvorených", zavaznost: "stredna" });
+  if (p.rizVV) pozornost.push({ kratky: "Riziká", dovod: p.rizVV + " s vysokou pravdepodobnosťou aj dopadom", zavaznost: "stredna" });
+  if (c.md == null) pozornost.push({ kratky: "Čerpanie MD", dovod: "skutočnosť nie je načítaná" + (c.mdLimit ? ", limit " + c.mdLimit + " MD" : ""), zavaznost: "stredna" });
+  else if (c.mdHranica && c.md >= c.mdHranica) pozornost.push({ kratky: "Čerpanie MD", dovod: repAnCislo(c.md) + " MD, hranica " + c.mdHranica + (c.mdLimit ? ", limit " + c.mdLimit : ""), zavaznost: c.mdLimit && c.md > c.mdLimit ? "vysoka" : "stredna" });
+  pozornost.sort((a, b) => (a.zavaznost === b.zavaznost ? 0 : a.zavaznost === "vysoka" ? -1 : 1));
+  const rucny = us.naratiV && us.naratiV.text;
+  const kpiEx = [kpi[0]].concat(kpi.filter(k => ["dp", "hyp", "vyst"].includes(k.typ)), [kpiMd]).filter((k, i, a) => a.indexOf(k) === i).slice(0, 5);
+  S.push({ kluc: "exec", typ: "exec", nazov: "Exekutívny súhrn", zahrnuta: vybrane("exec"), kpi: kpiEx, naratiV: rucny ? us.naratiV.text : repAnNaratiV(an, model), naratiVZdroj: rucny ? (us.naratiV.zdroj || "rucne") : "auto",
+    metoda: "Stav úloh a termíny z plánu; atribúty a väzby z registra projektu.", pozornost, prazdne: "Nič nevyžaduje pozornosť.", zdroj: zdroj + " · stav " + repDMR(an.stav) });
+
+  an.matice.forEach((m, i) => S.push({ kluc: "an-matica" + (i ? "-" + (i + 1) : ""), typ: "anMatica", nazov: m.nazov, zahrnuta: vybrane("an-matica" + (i ? "-" + (i + 1) : "")), matica: m, zdroj: "Zdroj: " + zdrojPlan + " · kroky podľa názvu úloh" }));
+  if (p.dp) S.push({ kluc: "an-poziadavky", typ: "anPoziadavky", nazov: "Dátové požiadavky", zahrnuta: vybrane("an-poziadavky"), zdroj: "Zdroj: stav z plánu · termíny, dôvernosť a väzby z registra",
+    skupiny: an.skupiny.map(g => ({ nazov: g.nazov, spolu: g.spolu, prijate: g.prijate, po: g.po, termin: g.termin })),
+    meskaju: an.poziadavky.filter(d => d.po).sort((a, b) => b.hypotez - a.hypotez).map(d => ({ id: d.id, popis: d.popis, podoba: d.podoba, dovernost: d.dovernost, termin: d.termin, hypotez: d.hypotez, vRegistri: d.vRegistri })) });
+  if (p.hyp) {
+    const obl = [...new Set(an.hypotezy.map(h => h.oblast))].map(o => { const hs = an.hypotezy.filter(h => h.oblast === o);
+      return { oblast: o, spolu: hs.length, overene: hs.filter(h => h.overena).length, pripravene: hs.filter(h => h.pripravena).length, ciastocne: hs.filter(h => h.ciastocne).length }; });
+    S.push({ kluc: "an-hypotezy", typ: "anHypotezy", nazov: "Hypotézy", zahrnuta: vybrane("an-hypotezy"), zdroj: "Zdroj: register (hypotézy a ich dátové požiadavky) · prijaté dáta z plánu", pocty: p, oblasti: obl,
+      najblizsie: an.hypotezy.filter(h => !h.overena && h.prijate > 0).sort((a, b) => b.prijate / b.dp.length - a.prijate / a.dp.length || a.dp.length - b.dp.length)
+        .map(h => ({ id: h.id, nazov: h.nazov, prijate: h.prijate, spolu: h.dp.length, chyba: h.chyba.join(", "), pripravena: h.pripravena })) });
+  }
+  if (p.riz) S.push({ kluc: "an-rizika", typ: "anRizika", nazov: "Riziká", zahrnuta: vybrane("an-rizika"), zdroj: "Zdroj: register · " + p.riz + " otvorených rizík",
+    rizika: an.rizika.map(r => ({ id: r.id, p: r.p, d: r.d, popis: r.popis, opatrenie: r.opatrenie, vlastnik: r.vlastnik })) });
+  if (p.body) S.push({ kluc: "an-body", typ: "anTabulka", nazov: "Otvorené body", zahrnuta: vybrane("an-body"), kicker: "Rozhodnutia", nadpis: "Otvorené body a blokácie, ktoré čakajú na rozhodnutie", pt: 9,
+    zdroj: "Zdroj: register · " + p.body + " otvorených, " + p.bodyPo + " po termíne · slovné termíny počítané od začiatku plánu (" + repDM(an.zaciatok) + ")",
+    tab: { stlpce: [{ n: "ID", w: 0.07 }, { n: "Druh", w: 0.09 }, { n: "Otázka / rozhodnutie", w: 0.47 }, { n: "Rozhoduje", w: 0.2 }, { n: "Termín", w: 0.17 }],
+      riadky: an.body.map(b => ({ b: [b.id, b.druh, b.otazka, b.kto, b.termin + (b.po ? " · po termíne" : "")], farby: b.po ? { 4: "red" } : {} })) } });
+  if (c.md != null || c.mdLimit || an.serie.length) {
+    // Obdobie dodávky = mesiac (a rok, keď ho názov nesie). Bez roka sa hodiny priradia podľa mesiaca.
+    const obdKluc = popis => { const n = repNorm(popis), i = REP_AN_MESIACE.findIndex(m => n.indexOf(m) === 0), r = /(20[0-9][0-9])/.exec(n); return i < 0 ? null : { m: i + 1, rok: r ? +r[1] : null }; };
+    const mesiacPodla = popis => { const k = obdKluc(popis); return !k ? null : c.mesiace.find(x => +x.mesiac.slice(5, 7) === k.m && (!k.rok || +x.mesiac.slice(0, 4) === k.rok)) || null; };
+    const serie = an.serie.slice(0, 2), obd = [];
+    for (const s of serie) for (const b of s.body) if (!obd.includes(b.popis)) obd.push(b.popis);
+    // Série nezačínajú tým istým obdobím — tabuľka ide v čase, nie v poradí, v akom obdobia prišli (kumulatív by inak klamal).
+    if (obd.every(o => { const k = obdKluc(o); return k && k.rok; })) obd.sort((a, b) => { const x = obdKluc(a), y = obdKluc(b); return x.rok * 12 + x.m - (y.rok * 12 + y.m); });
+    const pouzite = new Set();
+    let kum = 0;
+    const riadky = obd.map(o => { const m = mesiacPodla(o); if (m) { pouzite.add(m.mesiac); kum += m.md; }
+      return { obdobie: o, body: serie.map(s => { const b = s.body.find(x => x.popis === o); return b ? { f: b.f, hot: b.hot, po: b.po, nenapl: b.nenapl } : null; }), md: m ? m.md : null, kum: m ? Math.round(kum * 10) / 10 : null }; });
+    const ine = c.mesiace.filter(m => !pouzite.has(m.mesiac));
+    const tabM = serie.length ? null : c.mesiace.map((m, i) => ({ obdobie: REP_MESIACE[+m.mesiac.slice(5, 7) - 1] + " " + m.mesiac.slice(0, 4), body: [], md: m.md, kum: Math.round(10 * c.mesiace.slice(0, i + 1).reduce((s, x) => s + x.md, 0)) / 10 }));
+    S.push({ kluc: "an-cerpanie", typ: "anCerpanie", nazov: "Čerpanie MD", zahrnuta: vybrane("an-cerpanie"), cerpanie: { md: c.md, mdLimit: c.mdLimit, mdHranica: c.mdHranica, hodDen: c.hodDen, doDna: c.doDna },
+      serie: serie.map(s => (s.kod ? s.kod + " · " : "") + s.nazov), riadky: tabM || riadky, mimo: serie.length && ine.length ? Math.round(10 * ine.reduce((s, m) => s + m.md, 0)) / 10 : null,
+      zdroj: "Zdroj: " + (c.md != null ? "hodiny z Pracovného výkazu projektu (" + c.hodDen + " h = 1 MD)" : "limit z registra") + (serie.length ? " · termíny dodávok z plánu" : "") });
+  }
+  S.push({ kluc: "najblizsie", typ: "anNajblizsie", nazov: "Najbližšie týždne", zahrnuta: vybrane("najblizsie"), polozky: an.najblizsie, zdroj: "Zdroj: " + zdrojPlan + " · nehotové úlohy; požiadavky zhrnuté po skupinách" });
+  if (an.kontroly.length) S.push({ kluc: "an-kontrola", typ: "anTabulka", nazov: "Kontrola dát", zahrnuta: vybrane("an-kontrola"), kicker: "Príloha · kontrola dát", nadpis: "Nesúlady medzi harmonogramom a registrom", pt: 10, zdroj: "Zdroj: porovnanie plánu a registra projektu",
+    tab: { stlpce: [{ n: "Nález", w: 0.22 }, { n: "Harmonogram", w: 0.25 }, { n: "Register", w: 0.25 }, { n: "Dôsledok pre report", w: 0.28 }], riadky: an.kontroly.map(k => ({ b: [k.nalez, k.plan, k.register, k.dosledok] })) } });
+  return S;
+}
+
+// ── Layouty šablóny (tie isté primitíva; náhľad = PowerPoint = PDF) ──
+function repAnStrana(T, view, kicker, nadpis, zdroj){
+  const A = repPrvky(T), y = repHlavicka(A, T, kicker, nadpis, "Stav ku dňu " + repDMR(view.stavKuDnu));
+  if (zdroj) A.text(REP_L, 7.1, REP_CW, 0.18, repSkrat(zdroj, REP_CW, 7.5, false, T.font), { pt: 7.5, italic: true, color: T.textTer, align: "r" });
+  return { A, y };
+}
+function repAnNadpis(A, T, x, y, w, t){ A.text(x, y, w, 0.24, String(t).toUpperCase(), { pt: 10, bold: true, color: T.textSec }); }
+// skladaný pás: časti [{n, farba, text}]; počet vnútri, keď sa zmestí
+function repAnPas(A, T, x, y, w, h, casti){
+  const spolu = casti.reduce((s, c) => s + c.n, 0) || 1;
+  A.rect(x, y, w, h, { fill: T.bgSec });
+  let cx = x;
+  for (const c of casti) {
+    if (!c.n) continue;
+    const cw = w * c.n / spolu;
+    A.rect(cx, y, cw, h, { fill: c.farba });
+    if (cw > 0.3) A.text(cx, y, cw, h, String(c.n), { pt: 9, bold: true, color: c.text || T.white, align: "c" });
+    cx += cw;
+  }
+}
+function repAnLegenda(A, T, x, y, polozky){
+  for (const [farba, t, obrys] of polozky) {
+    A.rect(x, y + 0.04, 0.2, 0.12, obrys ? { fill: T.bg, line: farba, lw: 1 } : { fill: farba });
+    const w = repSirkaTextu(t, 8.5, false, T.font) + 0.1;
+    A.text(x + 0.26, y, w, 0.2, t, { pt: 8.5, color: T.textSec }); x += 0.26 + w + 0.22;
+  }
+}
+Object.assign(REP_LAYOUTY, {
+  anPrehlad(s, view, T){
+    const strany = [], G = s.gantt, os = s.os;
+    const x0 = REP_L + 3.6, x1 = REP_W - REP_L - 0.05, dniOs = Math.max(1, repDni(os.od, os.do));
+    const xOf = d => x0 + (x1 - x0) * Math.max(0, Math.min(1, repDni(os.od, d) / dniOs));
+    const mes = [];
+    for (let m = os.od; m <= os.do && mes.length < 30;) { const dt = new Date(repMs(m)), dalsi = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 1)).toISOString().slice(0, 10); mes.push([m, dalsi, REP_MESIACE[dt.getUTCMonth()] + " " + String(dt.getUTCFullYear()).slice(2)]); m = dalsi; }
+    let i = 0, prva = true;
+    while (prva || i < G.length) {
+      const { A, y: y0 } = repAnStrana(T, view, prva ? "Stav projektu" : "Harmonogram — pokračovanie", view.nazov || "Stav projektu", s.zdroj);
+      let y = y0;
+      if (prva) { repDlazdice(A, T, s.kpi, y, 0.78, view.farby); y += 0.78 + 0.16; }
+      repAnNadpis(A, T, REP_L, y, REP_CW, "Harmonogram"); y += 0.28;
+      if (!G.length) { A.text(REP_L, y, REP_CW, 0.3, "Profil nemá oblasti na zobrazenie — doplňte ich v profile programu.", { pt: 11, color: T.textSec }); strany.push({ prvky: A.prvky, nadpis: "Prehľad" }); break; }
+      const popisy = mes.length > 14 ? mes.filter((_, k) => k % 2 === 0) : mes;
+      for (const [a, b, t] of popisy) A.text(xOf(a), y, Math.max(0.3, xOf(repMin(b, os.do)) - xOf(a)), 0.2, t, { pt: 8, color: T.textTer, align: mes.length > 14 ? "l" : "c" });
+      const yRad = y + 0.24, yKon = 6.72;
+      const zvysok = G.length - i, rh = Math.max(0.2, Math.min(0.26, (yKon - yRad) / zvysok)), kolko = Math.max(1, Math.min(zvysok, Math.floor((yKon - yRad) / rh)));
+      for (const [a] of mes.slice(1)) A.line(xOf(a), yRad, xOf(a), yRad + kolko * rh, { color: T.border, lw: 0.5 });
+      G.slice(i, i + kolko).forEach((r, k) => {
+        const yy = yRad + k * rh, ym = yy + rh / 2;
+        if (r.skupina) { A.text(REP_L, yy, 3.5, rh, repSkrat(r.skupina, 3.5, 8, true, T.font), { pt: 8, bold: true, color: T.textTer }); A.line(REP_L, yy + 0.01, x1, yy + 0.01, { color: T.border, lw: 0.5 }); return; }
+        A.text(REP_L, yy, 2.95, rh, repSkrat(r.nazov, 2.95, 9, true, T.font), { pt: 9, bold: true, color: r.nenapl ? T.textTer : T.text });
+        if (r.nenapl) { A.text(x0, yy, 3, rh, "bez termínov v pláne", { pt: 8, italic: true, color: T.textTer }); return; }
+        A.text(REP_L + 2.98, yy, 0.5, rh, r.pct + " %", { pt: 8, bold: true, color: r.po ? T.red : repFarbaStavu(r.pct, view.farby, T), align: "r" });
+        if (r.body) {
+          const xs = r.body.map(b => xOf(b.d));
+          A.line(Math.min.apply(null, xs), ym, Math.max.apply(null, xs), ym, { color: T.conn, lw: 1 });
+          r.body.forEach(b => A.mark("kruh", xOf(b.d), ym, Math.min(0.13, rh * 0.6), b.hot ? { fill: T.green, line: T.green, lw: 1 } : b.po ? { fill: T.bg, line: T.red, lw: 1.5 } : { fill: T.bg, line: T.accent2, lw: 1.25 }));
+          return;
+        }
+        const xa = xOf(r.s), xb = Math.max(xa + 0.06, xOf(r.f)), bh = Math.min(0.11, rh * 0.5);
+        A.rect(xa, ym - bh / 2, xb - xa, bh, { fill: r.po ? T.redLt : T.blueLt });
+        if (r.pct > 0) A.rect(xa, ym - bh / 2, (xb - xa) * Math.min(100, r.pct) / 100, bh, { fill: r.pct >= 100 ? T.green : r.po ? T.red : T.blue });
+        const t = (r.pct >= 100 ? "✓" : repDM(r.f) + (r.po ? " ⚠" : "")) + (r.pozn ? " · " + r.pozn : ""), wt = Math.min(3, REP_W - REP_L - (xb + 0.06));
+        if (wt > 0.5) A.text(xb + 0.06, yy, wt, rh, repSkrat(t, wt, 7.5, !!r.po, T.font), { pt: 7.5, bold: !!r.po, color: r.po ? T.red : T.textSec });
+      });
+      if (view.stavKuDnu >= os.od && view.stavKuDnu <= os.do) {
+        const xd = xOf(view.stavKuDnu), dt = "DNES " + repDM(view.stavKuDnu), dw = repSirkaTextu(dt, 7.5, true, T.font) + 0.12, xt = Math.max(REP_L, Math.min(REP_W - REP_L - dw, xd - dw / 2));
+        A.line(xd, yRad - 0.04, xd, yRad + kolko * rh, { color: T.red, lw: 1.25, dash: true });
+        A.rect(xt, yRad - 0.2, dw, 0.17, { fill: T.red }); A.text(xt, yRad - 0.2, dw, 0.17, dt, { pt: 7.5, bold: true, color: T.white, align: "c" });
+      }
+      repAnLegenda(A, T, REP_L, 6.82, [[T.green, "hotové"], [T.blue, "prebieha"], [T.blueLt, "plánované"], [T.red, "po termíne"], [T.accent2, "pravidelná dodávka", true]]);
+      strany.push({ prvky: A.prvky, nadpis: prva ? "Prehľad" : "Harmonogram — pokračovanie" });
+      i += kolko; prva = false;
+    }
+    return strany;
+  },
+  anMatica(s, view, T){
+    const M = s.matica, strany = [], nK = M.kroky.length;
+    const wN = 3.55, wP = 0.6, wK = (REP_CW - wN - wP) / nK, hH = 0.46, naStranu = 12;
+    for (let od = 0; od < M.riadky.length || !od; od += naStranu) {
+      const { A, y: y0 } = repAnStrana(T, view, "Výstupy projektu" + (od ? " — pokračovanie" : ""), repSkrat(M.nazov + " podľa krokov", 9.6, 21, true, T.font), s.zdroj);
+      let y = y0 + 0.1;
+      A.rect(REP_L, y, REP_CW, hH, { fill: T.tableHead });
+      A.text(REP_L + 0.08, y, wN, hH, "Výstup", { pt: 9.5, bold: true, color: T.tableHeadText });
+      A.text(REP_L + wN, y, wP - 0.08, hH, "Postup", { pt: 9.5, bold: true, color: T.tableHeadText, align: "r" });
+      M.kroky.forEach((n, j) => A.text(REP_L + wN + wP + j * wK + 0.04, y, wK - 0.08, hH, repZalom((j + 1) + " · " + n, wK - 0.1, 8.5, true, T.font, 2), { pt: 8.5, bold: true, color: T.tableHeadText, align: "c", lh: 1.1 }));
+      y += hH;
+      const R = M.riadky.slice(od, od + naStranu), rh = Math.min(0.46, (6.6 - y) / Math.max(1, R.length));
+      R.forEach((v, i) => {
+        const yy = y + i * rh, xN = v.kod ? REP_L + 0.62 : REP_L + 0.08, wNazov = REP_L + wN - xN - 0.08;
+        if (i % 2 === 1) A.rect(REP_L, yy, REP_CW, rh, { fill: T.rowTint });
+        if (v.kod) A.text(REP_L + 0.08, yy, 0.52, rh, repSkrat(v.kod, 0.52, 11, true, T.font), { pt: 11, bold: true, color: v.nenapl ? T.textTer : T.accent });
+        A.text(xN, yy, wNazov, rh, repSkrat(v.nazov, wNazov, 10.5, false, T.font), { pt: 10.5, color: v.nenapl ? T.textTer : T.text });
+        A.text(REP_L + wN, yy, wP - 0.08, rh, v.nenapl ? "—" : v.pct + " %", { pt: 10, bold: true, color: v.nenapl ? T.textTer : repFarbaStavu(v.pct, view.farby, T), align: "r" });
+        v.kroky.forEach((k, j) => {
+          const x = REP_L + wN + wP + j * wK + 0.08, w = wK - 0.16, h = rh - 0.14, py = yy + 0.07, r = 0.05, pt = wK < 1.3 ? 8 : 9.5;
+          if (!k) { A.text(x, py, w, h, "·", { pt: 10, color: T.textTer, align: "c" }); return; }
+          if (k.stav === "bez") { A.rect(x, py, w, h, { fill: T.bg, line: T.border, lw: 0.75, r }); A.text(x, py, w, h, repSkrat("bez termínu", w, pt - 1, false, T.font), { pt: pt - 1, italic: true, color: T.textTer, align: "c" }); return; }
+          if (k.stav === "hotove") { A.rect(x, py, w, h, { fill: T.green, r }); A.text(x, py, w, h, "✓ " + repDM(k.f), { pt, bold: true, color: T.white, align: "c" }); return; }
+          if (k.stav === "prebieha") {
+            A.rect(x, py, w, h, { fill: k.po ? T.redLt : T.blueLt, r }); A.rect(x, py, Math.max(0.1, w * k.pct / 100), h, { fill: k.po ? T.red : T.blue, r });
+            A.text(x, py, w, h, repSkrat(k.pct + " % · do " + repDM(k.f) + (k.po ? " ⚠" : ""), w, pt, true, T.font), { pt, bold: true, color: T.text, align: "c" }); return;
+          }
+          A.rect(x, py, w, h, { fill: k.po ? T.redBg : T.bg, line: k.po ? T.red : T.accent2, lw: k.po ? 1.25 : 0.75, r });
+          A.text(x, py, w, h, (k.jedenDen ? "" : "do ") + repDM(k.f) + (k.po ? " ⚠" : ""), { pt, bold: !!k.po, color: k.po ? T.red : T.textSec, align: "c" });
+        });
+        A.line(REP_L, yy + rh, REP_L + REP_CW, yy + rh, { color: T.border, lw: 0.5 });
+      });
+      repAnLegenda(A, T, REP_L, 6.78, [[T.green, "hotové"], [T.blue, "prebieha (podiel = % v pláne)"], [T.accent2, "plánované", true], [T.red, "po termíne", true], [T.border, "bez termínu v pláne", true]]);
+      strany.push({ prvky: A.prvky, nadpis: M.nazov + (od ? " — pokračovanie" : "") });
+    }
+    return strany;
+  },
+  anPoziadavky(s, view, T){
+    const { A, y: y0 } = repAnStrana(T, view, "Dátové požiadavky", "Prijaté dáta po skupinách a čo blokuje analýzy", s.zdroj);
+    let y = y0 + 0.08;
+    repAnNadpis(A, T, REP_L, y, REP_CW, "Skupiny · prijaté / čaká v termíne / po termíne"); y += 0.3;
+    const G = s.skupiny.slice(0, 8), wN = 3.3, wT = 1.7, xB = REP_L + wN, wB = REP_CW - wN - wT - 0.2, rh = G.length > 5 ? 0.32 : 0.4, max = Math.max.apply(null, G.map(g => g.spolu).concat([1]));
+    G.forEach((g, i) => {
+      const yy = y + i * rh;
+      A.text(REP_L, yy, wN - 0.1, rh, repSkrat(g.nazov, wN - 0.1, 11, true, T.font), { pt: 11, bold: true });
+      repAnPas(A, T, xB, yy + 0.08, Math.max(0.3, wB * g.spolu / max), rh - 0.16, [{ n: g.prijate, farba: T.green }, { n: g.spolu - g.prijate - g.po, farba: T.blueLt, text: T.text }, { n: g.po, farba: T.red }]);
+      A.text(xB + wB + 0.2, yy, wT, rh, g.termin ? "termín " + repDM(g.termin) : "termín v registri chýba", { pt: g.termin ? 10 : 8.5, bold: !!g.po, color: g.po ? T.red : T.textSec, align: "r" });
+    });
+    y += G.length * rh + 0.06;
+    repAnLegenda(A, T, xB, y, [[T.green, "prijaté"], [T.blueLt, "čaká, v termíne"], [T.red, "po termíne"]]); y += 0.36;
+    repAnNadpis(A, T, REP_L, y, REP_CW, "Po termíne · zoradené podľa počtu hypotéz, ktoré na dátach stoja (" + s.meskaju.length + ")"); y += 0.28;
+    const tab = { stlpce: [{ n: "ID", w: 0.07 }, { n: "Dátová požiadavka", w: 0.37 }, { n: "Podoba", w: 0.1 }, { n: "Dôvernosť", w: 0.16 }, { n: "Termín", w: 0.1 }, { n: "Čakajúce hypotézy", w: 0.2 }], prazdne: "Žiadna dátová požiadavka nie je po termíne.",
+      riadky: s.meskaju.map(d => ({ b: [d.id, d.popis, d.podoba || "—", d.dovernost || "—", repDM(d.termin), d.vRegistri ? (d.hypotez ? String(d.hypotez) : "—") : "nie je v registri"], farby: d.vRegistri ? { 4: "red" } : { 4: "red", 5: "amber" } })) };
+    const koniec = repKresliTabulku(A, T, REP_L, y, REP_CW, tab, 0, 6.85, 9);
+    if (koniec < tab.riadky.length) A.text(REP_L, 6.88, REP_CW / 2, 0.18, "+ " + (tab.riadky.length - koniec) + " ďalších", { pt: 8, italic: true, color: T.textTer });
+    return [{ prvky: A.prvky, nadpis: "Dátové požiadavky" }];
+  },
+  anHypotezy(s, view, T){
+    const { A, y: y0 } = repAnStrana(T, view, "Hypotézy", "Koľko hypotéz sa už dá overiť", s.zdroj), p = s.pocty;
+    let y = y0;
+    repDlazdice(A, T, [{ popis: "Hypotéz spolu", hodnota: String(p.hyp), sub: "v registri projektu", akcent: "textSec" },
+      { popis: "Overené", hodnota: String(p.hypOverene), sub: "potvrdené alebo vyvrátené", akcent: "green" },
+      { popis: "Pripravené na overenie", hodnota: String(p.hypPripravene), sub: "všetky potrebné dáta prijaté", akcent: p.hypPripravene ? "green" : "red" },
+      { popis: "Čiastočne pokryté dátami", hodnota: String(p.hypCiastocne), sub: "aspoň jedna požiadavka prijatá", akcent: "amber" },
+      { popis: "Bez dát", hodnota: String(p.hypBezDat), sub: "žiadna požiadavka prijatá", akcent: p.hypBezDat ? "red" : "green" }], y, 0.8); y += 0.8 + 0.24;
+    const wL = 5.1, xR = REP_L + wL + 0.35, wR = REP_CW - wL - 0.35;
+    repAnNadpis(A, T, REP_L, y, wL, "Po oblastiach"); repAnNadpis(A, T, xR, y, wR, "Najbližšie k overeniu"); y += 0.3;
+    const O = s.oblasti.slice(0, 14), rh = Math.min(0.46, (6.5 - y) / Math.max(1, O.length)), max = Math.max.apply(null, O.map(o => o.spolu).concat([1]));
+    O.forEach((o, i) => {
+      const yy = y + i * rh;
+      A.text(REP_L, yy, 0.85, rh, repSkrat(o.oblast, 0.85, 11, true, T.font), { pt: 11, bold: true });
+      A.text(REP_L + 0.85, yy, 0.3, rh, String(o.spolu), { pt: 10, color: T.textSec, align: "r" });
+      repAnPas(A, T, REP_L + 1.3, yy + rh * 0.2, Math.max(0.3, (wL - 1.3) * o.spolu / max), rh * 0.6, [{ n: o.overene, farba: T.green }, { n: o.pripravene, farba: T.blue },
+        { n: o.ciastocne, farba: T.amberLt, text: T.text }, { n: o.spolu - o.overene - o.pripravene - o.ciastocne, farba: T.border, text: T.textSec }]);
+    });
+    repAnLegenda(A, T, REP_L, 6.72, [[T.green, "overená"], [T.blue, "pripravená"], [T.amberLt, "čiastočne"], [T.border, "bez dát"]]);
+    const tab = { stlpce: [{ n: "ID", w: 0.15 }, { n: "Hypotéza", w: 0.45 }, { n: "Dáta", w: 0.1 }, { n: "Chýba", w: 0.3 }], prazdne: "Žiadna hypotéza nemá prijatú ani jednu dátovú požiadavku.",
+      riadky: s.najblizsie.map(h => ({ b: [h.id, h.nazov, h.prijate + " / " + h.spolu, h.chyba || "—"], farby: { 2: h.pripravena ? "green" : "amber" } })) };
+    const kon = repKresliTabulku(A, T, xR, y, wR, tab, 0, 6.8, 9);
+    if (kon < tab.riadky.length) A.text(xR, 6.84, wR, 0.18, "+ " + (tab.riadky.length - kon) + " ďalších", { pt: 8, italic: true, color: T.textTer });
+    return [{ prvky: A.prvky, nadpis: "Hypotézy" }];
+  },
+  anRizika(s, view, T){
+    const { A, y: y0 } = repAnStrana(T, view, "Riziká projektu", "Riziká podľa pravdepodobnosti a dopadu", s.zdroj), R = s.rizika;
+    let y = y0 + 0.1;
+    const wL = 5.2, xR = REP_L + wL + 0.4, wR = REP_CW - wL - 0.4;
+    repAnNadpis(A, T, REP_L, y, wL, "Mriežka rizík"); repAnNadpis(A, T, xR, y, wR, "Najvyššie riziká a opatrenia"); y += 0.32;
+    const slovo = { V: "vysoká", S: "stredná", N: "nízka" }, slovoD = { V: "vysoký", S: "stredný", N: "nízky" };
+    const gx = REP_L + 0.95, gw = (wL - 0.95) / 3, gh = (6.3 - y) / 3;
+    A.text(REP_L, y - 0.02, 0.9, 0.18, "Pravdepodobnosť", { pt: 8, color: T.textTer });
+    ["V", "S", "N"].forEach((p, i) => {
+      A.text(REP_L, y + i * gh, 0.85, gh, slovo[p], { pt: 10, bold: true, color: T.textSec, align: "r" });
+      ["N", "S", "V"].forEach((d, j) => {
+        const rs = R.filter(r => r.p === p && r.d === d), skore = (3 - i) * (j + 1);
+        const fill = skore >= 9 ? T.redLt : skore >= 6 ? T.amberLt : skore >= 3 ? T.bgSec : T.greenLt, x = gx + j * gw, yy = y + i * gh;
+        A.rect(x + 0.04, yy + 0.04, gw - 0.08, gh - 0.08, { fill: rs.length ? fill : T.bg, line: T.border, lw: 0.5, r: T.rounded ? 0.06 : 0 });
+        if (!rs.length) return;
+        A.text(x + 0.14, yy + 0.1, 0.8, 0.4, String(rs.length), { pt: 22, bold: true, color: skore >= 9 ? T.redDark : T.text });
+        const ids = repZalom(rs.map(r => r.id).join("  "), gw - 0.3, 9, false, T.font, Math.max(1, Math.floor((gh - 0.7) / 0.16)));
+        A.text(x + 0.14, yy + 0.55, gw - 0.3, gh - 0.65, ids, { pt: 9, valign: "t", color: T.textSec });
+      });
+    });
+    ["N", "S", "V"].forEach((d, j) => A.text(gx + j * gw, y + 3 * gh + 0.02, gw, 0.22, slovoD[d], { pt: 10, bold: true, color: T.textSec, align: "c" }));
+    A.text(gx, y + 3 * gh + 0.24, 3 * gw, 0.2, "Dopad", { pt: 8, color: T.textTer, align: "c" });
+    const bez = R.filter(r => !r.p || !r.d).length;
+    const tab = { stlpce: [{ n: "ID", w: 0.07 }, { n: "P×D", w: 0.07 }, { n: "Riziko", w: 0.36 }, { n: "Opatrenie", w: 0.34 }, { n: "Vlastník", w: 0.16 }],
+      riadky: R.map(r => ({ b: [r.id, (r.p || "?") + " × " + (r.d || "?"), r.popis, r.opatrenie || "—", r.vlastnik || "—"], farby: r.p === "V" && r.d === "V" ? { 1: "red" } : r.p === "V" || r.d === "V" ? { 1: "amber" } : {} })) };
+    const kon = repKresliTabulku(A, T, xR, y, wR, tab, 0, 6.75, 8.5);
+    A.text(xR, 6.8, wR, 0.18, "Zobrazených " + kon + " z " + R.length + (bez ? " · " + bez + " bez pravdepodobnosti alebo dopadu (mimo mriežky)" : ""), { pt: 8, italic: true, color: T.textTer });
+    return [{ prvky: A.prvky, nadpis: "Riziká" }];
+  },
+  anTabulka(s, view, T){
+    const strany = [];
+    let i = 0, n = 0;
+    do {
+      const { A, y: y0 } = repAnStrana(T, view, s.kicker + (n ? " — pokračovanie" : ""), s.nadpis, s.zdroj);
+      const dalsi = repKresliTabulku(A, T, REP_L, y0 + 0.1, REP_CW, s.tab, i, 6.95, s.pt || 9);
+      strany.push({ prvky: A.prvky, nadpis: s.nazov + (n ? " — pokračovanie" : "") });
+      if (dalsi <= i) break;
+      i = dalsi; n++;
+    } while (i < s.tab.riadky.length && n < 6);
+    return strany;
+  },
+  anCerpanie(s, view, T){
+    const { A, y: y0 } = repAnStrana(T, view, "Kapacita a pravidelné dodávky", "Čerpanie človekodní" + (s.serie.length ? " a pravidelné dodávky" : ""), s.zdroj), C = s.cerpanie;
+    let y = y0 + 0.1;
+    repAnNadpis(A, T, REP_L, y, REP_CW, "Čerpanie človekodní" + (C.mdLimit ? " oproti limitu" : "")); y += 0.34;
+    const w = REP_CW, h = 0.5, max = Math.max(C.mdLimit || 0, C.md || 0, 1), xH = C.mdHranica && C.mdLimit ? REP_L + w * Math.min(1, C.mdHranica / max) : null, xLim = C.mdLimit ? REP_L + w * C.mdLimit / max : null;
+    A.rect(REP_L, y, w, h, { fill: T.bgSec, r: T.rounded ? 0.06 : 0 });
+    if (xH != null) A.rect(xH, y, xLim - xH, h, { fill: T.amberLt });
+    if (C.md == null) A.text(REP_L + 0.2, y, w * 0.7, h, "Skutočné čerpanie nie je načítané — v Úsudku cyklu ho doplní tlačidlo „Načítať z Pracovného výkazu“.", { pt: 11, italic: true, color: T.textSec });
+    else {
+      const f = C.mdLimit && C.md > C.mdLimit ? T.red : C.mdHranica && C.md >= C.mdHranica ? T.amber : T.green, wm = Math.max(0.04, w * C.md / max), t = repAnCislo(C.md) + " MD" + (C.mdLimit ? " · " + Math.round(100 * C.md / C.mdLimit) + " % limitu" : "");
+      A.rect(REP_L, y, wm, h, { fill: f });
+      if (wm > repSirkaTextu(t, 12, true, T.font) + 0.3) A.text(REP_L + 0.15, y, wm - 0.2, h, t, { pt: 12, bold: true, color: T.white });
+      else A.text(REP_L + wm + 0.12, y, 4, h, t, { pt: 12, bold: true, color: T.text });
+    }
+    if (xH != null) A.line(xH, y - 0.08, xH, y + h + 0.08, { color: T.amber, lw: 1.5 });
+    A.text(REP_L, y + h + 0.06, 1, 0.2, "0", { pt: 9, color: T.textTer });
+    if (xH != null) { const xt = Math.max(REP_L + 0.5, Math.min(REP_W - REP_L - 5, xH - 1.5)); A.text(xt, y + h + 0.06, 3, 0.2, "hranica upozornenia " + C.mdHranica + " MD", { pt: 9, bold: true, color: T.amber, align: "c" }); }
+    if (C.mdLimit) A.text(REP_L + w - 2, y + h + 0.06, 2, 0.2, "limit " + C.mdLimit + " MD", { pt: 9, bold: true, color: T.text, align: "r" });
+    y += h + 0.6;
+    repAnNadpis(A, T, REP_L, y, REP_CW, s.serie.length ? "Pravidelné dodávky a vykázané človekodni" : "Vykázané človekodni po mesiacoch"); y += 0.3;
+    const nS = s.serie.length, wS = nS ? 0.54 / nS : 0;
+    const bunka = b => (!b ? "—" : b.hot ? "✓ odovzdané " + repDM(b.f) : b.nenapl ? "bez termínu" : repDM(b.f) + (b.po ? " · po termíne" : ""));
+    const md = x => (x == null ? "—" : repAnCislo(x));
+    const tab = { stlpce: [{ n: "Obdobie", w: nS ? 0.2 : 0.5 }].concat(s.serie.map(n => ({ n, w: wS })), [{ n: "Vykázané MD", w: nS ? 0.13 : 0.25 }, { n: "Kumulatívne", w: nS ? 0.13 : 0.25 }]), prazdne: "Žiadne vykázané hodiny.",
+      riadky: s.riadky.map(r => { const farby = {}; r.body.forEach((b, j) => { if (b && b.po) farby[j + 1] = "red"; else if (b && b.hot) farby[j + 1] = "green"; }); return { b: [r.obdobie].concat(r.body.map(bunka), [md(r.md), md(r.kum)]), farby }; }) };
+    repKresliTabulku(A, T, REP_L, y, REP_CW, tab, 0, 6.6, 10.5);
+    if (s.mimo) A.text(REP_L, 6.7, REP_CW, 0.2, "Mimo období v tabuľke je vykázaných ďalších " + repAnCislo(s.mimo) + " MD (sú v súčte čerpania).", { pt: 9, italic: true, color: T.textTer });
+    return [{ prvky: A.prvky, nadpis: "Čerpanie MD" }];
+  },
+  anNajblizsie(s, view, T){
+    const { A, y: y0 } = repAnStrana(T, view, "Výhľad", "Čo je po termíne a čo nás čaká do štyroch týždňov", s.zdroj), y = y0 + 0.1, pol = s.polozky;
+    const skup = [["Po termíne", -100000, -1], ["Do 7 dní", 0, 7], ["1–2 týždne", 8, 14], ["2–4 týždne", 15, 28]];
+    const stlpce = [REP_L, REP_L + REP_CW / 2 + 0.15], wS = REP_CW / 2 - 0.15, rh = 0.27;
+    let st = 0, yy = y, vynechane = 0;
+    if (!pol.length) A.text(REP_L, y, REP_CW, 0.3, "Do štyroch týždňov nekončí žiadna nehotová úloha a nič nie je po termíne.", { pt: 11, color: T.textSec });
+    for (const [nazov, od, po] of skup) {
+      const ps = pol.filter(p => p.dni >= od && p.dni <= po);
+      if (!ps.length) continue;
+      if (st === 0 && (od >= 8 || yy + 0.3 + rh * Math.min(ps.length, 3) > 6.9)) { st = 1; yy = y; }
+      if (yy + 0.32 + rh > 6.9) { vynechane += ps.length; continue; }
+      A.text(stlpce[st], yy, wS, 0.26, nazov.toUpperCase() + " · " + ps.length, { pt: 9, bold: true, color: od < 0 ? T.red : T.textSec });
+      A.line(stlpce[st], yy + 0.27, stlpce[st] + wS, yy + 0.27, { color: od < 0 ? T.red : T.border, lw: 0.5 }); yy += 0.32;
+      for (let k = 0; k < ps.length; k++) {
+        const p = ps[k];
+        if (yy + rh > 6.9) { if (st === 1) { vynechane += ps.length - k; break; } st = 1; yy = y; }
+        const x = stlpce[st], xc = p.kde ? x + 1.5 : x + 0.72, wc = wS - (xc - x) - 0.65;
+        A.text(x, yy, 0.7, rh, repDM(p.datum), { pt: 10, bold: true, color: p.dni < 0 ? T.red : p.dni <= 7 ? T.amber : T.text });
+        if (p.kde) A.text(x + 0.72, yy, 0.75, rh, repSkrat(p.kde, 0.75, 10, true, T.font), { pt: 10, bold: true, color: T.accent });
+        A.text(xc, yy, wc, rh, repSkrat(p.co, wc, 10, false, T.font), { pt: 10 });
+        A.text(x + wS - 0.6, yy, 0.6, rh, p.pct + " %", { pt: 9, color: T.textTer, align: "r" });
+        yy += rh;
+      }
+      yy += 0.14;
+    }
+    if (vynechane) A.text(REP_L, 6.9, REP_CW / 2, 0.18, "+ " + vynechane + " ďalších položiek sa na stranu nezmestilo", { pt: 8, italic: true, color: T.textTer });
+    return [{ prvky: A.prvky, nadpis: "Najbližšie týždne" }];
+  }
+});
+
+// ── Agregát pre návrh textu modelom: len čísla, termíny, kódy a názvy oblastí profilu ──
+function repAnAiVstup(an){
+  const p = an.pocty, c = an.cerpanie;
+  return { poziadavky: { spolu: p.dp, prijate: p.dpPrijate, poTermine: p.dpPo, skupiny: an.skupiny.slice(0, 12).map((g, i) => ({ poradie: i + 1, spolu: g.spolu, prijate: g.prijate, poTermine: g.po, termin: g.termin })) },
+    hypotezy: { spolu: p.hyp, overene: p.hypOverene, pripravene: p.hypPripravene, ciastocne: p.hypCiastocne, bezDat: p.hypBezDat },
+    vystupy: { spolu: p.vyst, akceptovane: p.vystAkcept, bezTerminu: p.vystNenapl, poTermine: p.vystPo,
+      riadky: an.matice.flatMap(m => m.riadky).filter(v => !v.nenapl).slice(0, 20).map(v => ({ oblast: v.cely, pct: v.pct, termin: v.f || null, krokyHotove: v.kroky.filter(k => k && k.stav === "hotove").length, krokySpolu: v.kroky.filter(Boolean).length, poTermine: v.po ? 1 : 0 })) },
+    rizika: { spolu: p.riz, vysokeVysoke: p.rizVV }, rozhodnutia: { otvorene: p.body, poTermine: p.bodyPo }, dodavky: { poTermine: p.dodavkyPo },
+    cerpanie: { md: c.md, limit: c.mdLimit || null, hranica: c.mdHranica || null } };
+}
+
+// ── Appka: šablóna v profile, čerpanie z Pracovného výkazu, kontrola ──
+function repSablonaNastav(pole, hodnota){
+  const P = REP.profilNavrh, S = P.sablona = P.sablona || { typ: "standard", nazov: "" };
+  if (pole === "typ") S.typ = REP_SABLONY[hodnota] ? hodnota : "standard";
+  else if (pole === "nazov") S.nazov = String(hodnota || "").trim().slice(0, 60);
+  else { const c = Number(String(hodnota).replace(",", ".")); P.an = P.an || {}; if (Number.isFinite(c) && c > 0) P.an[pole] = c; else delete P.an[pole]; }
+  repPrekresli();
+}
+function repSablonaHtml(P){
+  const S = P.sablona || {}, an = P.an || {}, typ = S.typ || "standard";
+  const cislo = (pole, popis, ph) => '<div class="mfield" style="flex:1;min-width:150px"><label>' + popis + '</label><input inputmode="decimal" value="' + esc(an[pole] != null ? String(an[pole]) : "") + '" placeholder="' + esc(ph) + '" onchange="repSablonaNastav(\'' + pole + '\', this.value)"></div>';
+  return '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Šablóna reportu</b><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">' +
+    '<div class="mfield" style="flex:2;min-width:240px"><label>Typ</label><select onchange="repSablonaNastav(\'typ\', this.value)">' + Object.keys(REP_SABLONY).map(k => '<option value="' + k + '"' + (k === typ ? " selected" : "") + ">" + esc(REP_SABLONY[k]) + "</option>").join("") + '</select></div>' +
+    '<div class="mfield" style="flex:1;min-width:180px"><label>Názov šablóny</label><input value="' + esc(S.nazov || "") + '" maxlength="60" placeholder="napr. Report projektu" onchange="repSablonaNastav(\'nazov\', this.value)"></div></div>' +
+    (typ === "analyticky" ? '<div style="display:flex;gap:10px;flex-wrap:wrap">' + cislo("mdLimit", "Limit človekodní (MD)", "z registra (hárok Prehľad)") + cislo("mdHranica", "Hranica upozornenia (MD)", "z registra") + cislo("hodinDen", "Hodín na 1 MD", "8") + '</div>' +
+      '<div class="csub" style="margin:4px 0 0">Report sa skladá z plánu a z <b>registra projektu</b> (Excel s hárkami požiadaviek, hypotéz, rizík a otvorených bodov — nahráte ho v programe ako ďalší vstup): prehľad s harmonogramom, exekutívny súhrn, výstupy po krokoch, dátové požiadavky, hypotézy, riziká, otvorené body, čerpanie človekodní z Pracovného výkazu projektu, najbližšie týždne a kontrola dát. ' +
+      'Fázy a míľniky nižšie táto šablóna nepotrebuje; oblasti a skupiny určujú riadky harmonogramu.</div>'
+      : '<div class="csub" style="margin:4px 0 0">Roadmapa programu: kritická cesta po fázach, míľniky, oneskorenia a dohľad kvality z registrov.</div>') + '</div>';
+}
+// Hodiny po mesiacoch {mesiac: {pozícia: h}} → {mesiac: h}; prázdne mesiace vypadnú.
+function repAnCerpanieZMesiacov(poMesiacoch){
+  const out = {};
+  for (const m of Object.keys(poMesiacoch || {}).sort()) { const h = Object.values(poMesiacoch[m] || {}).reduce((s, x) => s + (+x || 0), 0); if (h > 0) out[m] = Math.round(h * 100) / 100; }
+  return out;
+}
+// Čerpanie = hodiny Pracovného výkazu projektu do stavu ku dňu, rátané ako výkaz
+// (b2bCerpaniePoMesiacoch: hodiny dňa, úpravy výkazu, bez interných). Do cyklu ide
+// SNÍMKA — uzavretý report sa neskorším zápisom hodín nezmení.
+async function repAnCerpanieNacitaj(){
+  const cid = REP.cyklus.id, stav = REP.cyklus.stav_ku_dnu, pid = REP.pid;
+  try {
+    REP.pracuje = "Načítavam hodiny z Pracovného výkazu…"; repPrekresli();
+    const [pr, os, ak, zz, hd, pv] = await Promise.all([
+      sb.from("b2b_projekty").select("*").eq("id", pid).maybeSingle(),
+      sb.from("b2b_osoby").select("*").eq("projekt_id", pid).order("meno"),
+      sb.from("b2b_aktivity").select("*").eq("projekt_id", pid).order("nazov"),
+      b2bVsetky(() => sb.from("b2b_zaznamy").select("*").eq("projekt_id", pid).lte("datum", stav).order("datum").order("id")),
+      b2bVsetky(() => sb.from("b2b_hodiny_dna").select("osoba_id,datum,hodiny,autor,upravene").eq("projekt_id", pid).lte("datum", stav).order("datum").order("osoba_id")),
+      b2bPvHodinyMesiacov(pid) ]);
+    for (const x of [pr, os, ak]) if (x.error) throw x.error;
+    if (!pr.data) throw new Error("k Pracovnému výkazu tohto projektu nemáte prístup (modul Pracovný výkaz)");
+    const pvDo = {};
+    for (const m of Object.keys(pv || {})) { if (m > stav.slice(0, 7)) continue; pvDo[m] = {}; for (const k of Object.keys(pv[m])) if (String(k.split("|")[1] || "") <= stav) pvDo[m][k] = pv[m][k]; }
+    const poM = b2bCerpaniePoMesiacoch({ pid, mesiac: null, projekt: pr.data, osoby: os.data || [], aktivity: ak.data || [], pvHodinyMes: pvDo }, zz || [], hd || []);
+    if (!REP.cyklus || REP.cyklus.id !== cid) { REP.pracuje = ""; return repPrekresli(); }
+    repUsudok().cerpanie = { zdroj: "vykazy", doDna: stav, nacitane: new Date().toISOString().slice(0, 10), mesiace: repAnCerpanieZMesiacov(poM) };
+    REP.pracuje = "";
+  } catch (e) { return repChyba(e, "Hodiny z Pracovného výkazu sa nepodarilo načítať"); }
+  repPrekresli();
+}
+function repAnCerpanieZrus(){ delete repUsudok().cerpanie; repPrekresli(); }
+function repAnCerpanieHtml(K){
+  const c = K.an.cerpanie, kon = REP.cyklus.stav === "koncept" && !REP.verziaSnimka && repMozemPisat();
+  const stav = c.md == null ? "Zatiaľ nenačítané — strana Čerpanie MD je bez skutočnosti."
+    : "Načítané " + repDMR(c.nacitane) + ": <b>" + repAnCislo(c.hodiny) + " h = " + repAnCislo(c.md) + " MD</b> do " + repDMR(c.doDna) + (c.mdLimit ? " (limit " + c.mdLimit + " MD)" : "") +
+      (c.mesiace.length ? " · " + c.mesiace.map(m => esc(REP_MESIACE[+m.mesiac.slice(5, 7) - 1]) + " " + repAnCislo(m.md)).join(", ") : " · v projekte nie sú vykázané žiadne hodiny");
+  return '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Čerpanie človekodní</b><div class="csub" style="margin:2px 0 6px">Hodiny z <b>Pracovného výkazu</b> tohto projektu do stavu ku dňu, rátané ako spoločný výkaz (hodiny dňa, úpravy výkazu, bez interných záznamov); ' + c.hodDen + " h = 1 MD. Do cyklu sa uloží snímka — po ďalšom zápise hodín ju načítajte znova.</div>" +
+    '<div style="margin:0 0 6px">' + stav + "</div>" + (kon ? '<button class="aabtn' + (c.md == null ? " pri" : "") + '" onclick="repAnCerpanieNacitaj()">' + (c.md == null ? "Načítať z Pracovného výkazu" : "Načítať znova") + "</button>" +
+      (c.md != null ? ' <button class="aabtn" onclick="repAnCerpanieZrus()">Odobrať</button>' : "") : "") + "</div>";
+}
+function repAnKontrolaHtml(K){
+  const an = K.an;
+  return '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Plán × register projektu — ' + an.kontroly.length + ' nálezov</b><div class="csub" style="margin:2px 0 4px">' +
+    (an.maRegister ? an.pocty.dp + " požiadaviek · " + an.pocty.hyp + " hypotéz · " + an.pocty.riz + " otvorených rizík · " + an.pocty.body + " otvorených bodov" : "Cyklus nemá register projektu — vyberte ho v kroku Vstupy.") + "</div>" +
+    an.kontroly.map(k => '<div style="padding:4px 0;border-top:1px solid var(--line)"><b>' + esc(k.nalez) + "</b> — " + esc(k.dosledok) + '<div class="csub" style="margin:0">plán: ' + esc(k.plan) + " · register: " + esc(k.register) + "</div></div>").join("") + "</div>";
 }
