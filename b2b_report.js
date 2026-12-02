@@ -2270,7 +2270,7 @@ function repKrokExport(K){
     (chyby.length ? '<span style="color:var(--neg)">' + chyby.length + " problémov rozloženia — PowerPoint, PDF a HTML sú zablokované.</span> " + esc(chyby.slice(0, 3).join("; "))
       : "Roadmapa " + Lr.strany.length + " strán" + (qa ? ", QA report " + Lq.strany.length + " strán" : "") + " — bez problémov rozloženia.") + '</div></div>' +
     '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Výstupy</b><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
-    btn("roadmapa", "⬇ " + esc(repAnJe(REP.profil) ? (repSablonaNazov(REP.profil) || "Report") : "Roadmapa") + " (PPTX)", true, chyby.length || !Lr.strany.length) + btn("qa", "⬇ QA report (PPTX)", false, chyby.length || !qa) +
+    btn("roadmapa", repAnJe(REP.profil) ? "⬇ " + esc(repSablonaNazov(REP.profil) || "Report") + " (PPTX)" : "⬇ Roadmapa (PPTX)", true, chyby.length || !Lr.strany.length) + btn("qa", "⬇ QA report (PPTX)", false, chyby.length || !qa) +
     btn("pdf", "⬇ PDF (celý report)", false, chyby.length) + btn("html", "⬇ HTML report", false, chyby.length) + btn("xlsx", "⬇ Dáta (XLSX)", false, false) + '</div>' +
     '<div class="csub" style="margin:6px 0 0">' + (qa ? "" : "QA report vznikne, keď cyklus má Issue Log, záväzky alebo závislosti, alebo register zistení nie je prázdny. ") +
     "XLSX nesie oblasti, míľniky, registre s výsledkom vyhodnotenia a hárok „Na opravu pre PMO“. HTML report obsahuje len strany reportu, nie vstupy.</div>" +
