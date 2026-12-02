@@ -382,6 +382,13 @@ const REP_FAZY_VZORY = [
   { kluc: "FT",   legenda: "FT (funkčné testy)", znacka: "kruh",        slova: ["funkcn", "functional"] },
   { kluc: "E2E",  legenda: "E2E pripravené",     znacka: "stvorec",     slova: ["e2e", "end-to-end"] },
   { kluc: "PROD", legenda: "PROD nasadenie",     znacka: "kosostvorec", slova: ["produkc", " prod", "go-live", "golive"] } ];
+// Tvary značiek fáz, ktoré vie nakresliť SVG, PPTX aj PDF — fáz je preto najviac toľko.
+const REP_FAZY_ZNACKY = ["kruh", "stvorec", "kosostvorec"];
+// Reprezentant fázy (§6.2): prvé fázy najskorší nehotový termín, posledná najneskorší.
+function repFazyReprezentant(fazy){
+  fazy.forEach((f, i) => { f.reprezentant = i === fazy.length - 1 ? "najneskorsi" : "najskorsi"; });
+  return fazy;
+}
 
 function repKmenMilnika(nazov){
   const s = String(nazov || "");
@@ -427,9 +434,11 @@ function repProfilNavrh(plan){
     fazy.length = 0;
     const top = [...kmene.values()].filter(z => z.pocet >= 2).sort((a, b) => b.pocet - a.pocet).slice(0, 3);
     const priem = z => z.datumy.length ? z.datumy.reduce((s, d) => s + repMs(d), 0) / z.datumy.length : 0;
-    top.sort((a, b) => priem(a) - priem(b)).forEach((z, i) => fazy.push({ kluc: "F" + (i + 1), legenda: z.text, znacka: ["kruh", "stvorec", "kosostvorec"][i], pravidlo: { obsahuje: [z.text], lenMilniky: false } }));
+    top.sort((a, b) => priem(a) - priem(b)).forEach((z, i) => fazy.push({ kluc: "F" + (i + 1), legenda: z.text, znacka: REP_FAZY_ZNACKY[i], pravidlo: { obsahuje: [z.text], lenMilniky: false } }));
   }
-  fazy.forEach((f, i) => { f.reprezentant = i === fazy.length - 1 ? "najneskorsi" : "najskorsi"; });
+  // Plán bez opakovaných míľnikov (aj bez jediného) dá prázdny zoznam — profil je platný aj tak,
+  // fázy človek pridá v profile (repProfilFazaPridaj).
+  repFazyReprezentant(fazy);
 
   // vlastné polia podľa obsahu (alias je zriedkavý)
   const polia = repPoliaNavrh(plan);
@@ -1934,7 +1943,14 @@ function repProfilHtml(){
   const fazy = P.fazy.map((f, i) => '<tr><td><input value="' + esc(f.kluc) + '" maxlength="8" style="width:70px" onchange="REP.profilNavrh.fazy[' + i + '].kluc=this.value.trim()"></td>' +
     '<td><input value="' + esc(f.legenda || "") + '" style="width:160px" onchange="REP.profilNavrh.fazy[' + i + '].legenda=this.value"></td>' +
     '<td><input value="' + esc((f.pravidlo.obsahuje || []).join("; ")) + '" style="width:100%" onchange="REP.profilNavrh.fazy[' + i + '].pravidlo.obsahuje=this.value.split(\';\').map(x=>x.trim()).filter(Boolean)"></td>' +
-    '<td style="text-align:center"><input type="checkbox"' + (f.pravidlo.lenMilniky ? " checked" : "") + ' onchange="REP.profilNavrh.fazy[' + i + '].pravidlo.lenMilniky=this.checked"></td></tr>').join("");
+    '<td style="text-align:center"><input type="checkbox"' + (f.pravidlo.lenMilniky ? " checked" : "") + ' onchange="REP.profilNavrh.fazy[' + i + '].pravidlo.lenMilniky=this.checked"></td>' +
+    (pis ? '<td><button class="aabtn" title="Odobrať fázu" onclick="repProfilFazaOdober(' + i + ')">✕</button></td>' : "") + "</tr>").join("");
+  // Bez fáz: povedať prečo a čo to znamená pre report (nie chybu pri uložení).
+  const milniky = REP.profilPlan && REP.profilPlan.pocty ? REP.profilPlan.pocty.milniky : null;
+  const bezFaz = P.fazy.length ? "" : '<div class="csub" style="margin:4px 0 6px;color:var(--ink-warn)">⚠ Návrh z plánu nenašiel fázy — ' +
+    (milniky === 0 ? "plán nemá ani jeden míľnik" : "žiadny míľnik sa v pláne neopakuje aspoň dvakrát") +
+    ". Report sa zostaví bez fázových značiek a žiadna oblasť sa v ňom nebude hlásiť ako oneskorená. Fázu pridajte, keď ju viete pomenovať textom z názvov úloh plánu.</div>";
+  const pridaj = pis && P.fazy.length < REP_FAZY_ZNACKY.length ? '<button class="aabtn" style="margin-top:6px" onclick="repProfilFazaPridaj()">+ Pridať fázu</button>' : "";
   const oblasti = P.oblasti.map((o, i) => '<tr><td style="text-align:center"><input type="checkbox"' + (o.zobrazit !== false ? " checked" : "") + ' onchange="REP.profilNavrh.oblasti[' + i + '].zobrazit=this.checked"></td>' +
     '<td><input value="' + esc(o.kratky) + '" maxlength="40" style="width:140px" onchange="REP.profilNavrh.oblasti[' + i + '].kratky=this.value;REP.profilNavrh.oblasti[' + i + '].aliasy=[this.value]"></td>' +
     '<td class="csub" style="margin:0">' + esc(o.nazov) + '</td><td><select onchange="REP.profilNavrh.oblasti[' + i + '].skupina=this.value">' + skupOpt(o.skupina) + '</select></td></tr>').join("");
@@ -1953,16 +1969,43 @@ function repProfilHtml(){
     '<div class="csub" style="margin:4px 0 0">Baseline je snímka plánu, proti ktorej sa ráta sklz fázových míľnikov (strana Sklz proti baseline) — plán v MS Projecte vlastnú baseline mať nemusí. ' +
     'Cieľový termín je biznisové rozhodnutie, nie najneskorší dátum plánu — dlaždica „Dní do konca“ stojí na ňom. Polia plánu: ' + (polia || "nenašli sa") + '.</div></div>' +
     '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Fázy (brány) kritickej cesty</b><div class="csub" style="margin:2px 0 6px">Míľnik patrí fáze, keď jeho názov obsahuje text (bez ohľadu na veľkosť písmen a diakritiku). Viac textov oddeľte bodkočiarkou.</div>' +
-    '<table style="width:100%"><tr class="csub"><th>Kľúč</th><th>Legenda</th><th>Názov obsahuje</th><th>Len míľniky</th></tr>' + fazy + '</table></div>' +
+    bezFaz + (P.fazy.length ? '<table style="width:100%"><tr class="csub"><th>Kľúč</th><th>Legenda</th><th>Názov obsahuje</th><th>Len míľniky</th>' + (pis ? "<th></th>" : "") + "</tr>" + fazy + "</table>" : "") + pridaj + "</div>" +
     '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Oblasti (dráhy)</b><div class="csub" style="margin:2px 0 6px">Oblasť je naviazaná na úlohu plánu cez jej UID — premenovanie v pláne ju neodpojí.</div>' +
     '<table style="width:100%"><tr class="csub"><th>Zobraziť</th><th>Krátky názov</th><th>Úloha v pláne</th><th>Skupina</th></tr>' + oblasti + '</table></div>' +
     (pis ? '<button class="aabtn pri" onclick="repUlozProfil()">Uložiť profil</button>' : '<div class="csub">Profil môže meniť člen tímu, nie rola Management a support.</div>');
 }
+// Kontrola profilu pred uložením: text chyby alebo null. Profil BEZ fáz je platný — plán bez
+// opakovaných míľnikov ich nemá z čoho navrhnúť a report sa zostaví bez fázových značiek.
+// Predtým prázdny zoznam padal na hláške o jedinečnom kľúči a profil sa nedal uložiť vôbec.
+function repProfilChyba(P){
+  const fazy = P.fazy || [];
+  const bez = fazy.findIndex(f => !f.kluc);
+  if (bez >= 0) return "Fáza v " + (bez + 1) + ". riadku nemá kľúč.";
+  const dvakrat = fazy.find((f, i) => fazy.findIndex(g => g.kluc === f.kluc) !== i);
+  if (dvakrat) return "Kľúč fázy „" + dvakrat.kluc + "“ je použitý dvakrát — každá fáza musí mať iný.";
+  const bezTextu = fazy.find(f => !((f.pravidlo && f.pravidlo.obsahuje) || []).length);
+  if (bezTextu) return "Fáza " + bezTextu.kluc + " potrebuje text, podľa ktorého sa jej míľniky nájdu (stĺpec Názov obsahuje).";
+  return null;
+}
+function repProfilFazaPridaj(){
+  const F = REP.profilNavrh.fazy, znacka = REP_FAZY_ZNACKY.find(z => !F.some(f => f.znacka === z));
+  if (!znacka) return;
+  let n = F.length + 1;
+  while (F.some(f => f.kluc === "F" + n)) n++;
+  F.push({ kluc: "F" + n, legenda: "", znacka, pravidlo: { obsahuje: [], lenMilniky: false } });
+  repFazyReprezentant(F);
+  repPrekresli();
+}
+function repProfilFazaOdober(i){
+  const F = REP.profilNavrh.fazy;
+  F.splice(i, 1);
+  repFazyReprezentant(F);
+  repPrekresli();
+}
 async function repUlozProfil(){
   const P = REP.profilNavrh;
-  const kluce = P.fazy.map(f => f.kluc);
-  if (!kluce.length || kluce.some(k => !k) || new Set(kluce).size !== kluce.length) return alert("Každá fáza musí mať jedinečný kľúč.");
-  if (P.fazy.some(f => !(f.pravidlo.obsahuje || []).length)) return alert("Každá fáza potrebuje text, podľa ktorého sa jej míľniky nájdu.");
+  const chyba = repProfilChyba(P);
+  if (chyba) return alert(chyba);
   try {
     REP.pracuje = "Ukladám profil…"; repPrekresli();
     const d = await b2bEdge("rep_profil_uloz", { program: REP.program.id, verzia: REP.profilVerzia, obsah: P });
@@ -4119,8 +4162,9 @@ function repPripravenostProgram(){
     : { kluc: "plan", nazov: "Plán", stav: pp.bezDatumu ? "pozor" : "ok", akcia: pis ? "repVyberSubor('plan')" : "",
       text: (pp.ulohy || 0) + " úloh · " + (pp.milniky || 0) + " míľnikov" + (pp.od && pp.do ? " · " + repDMR(pp.od) + " → " + repDMR(pp.do) : "") + (pp.bezDatumu ? " · " + pp.bezDatumu + " bez dátumu" : "") });
   out.push(!P ? { kluc: "profil", nazov: "Profil programu", stav: "treba", text: vp ? "nenastavený — navrhne sa z plánu" : "po nahratí plánu", akcia: vp ? "repOtvorProfil()" : "" }
-    : { kluc: "profil", nazov: "Profil programu", stav: P.cielovyTermin ? "ok" : "pozor", akcia: "repOtvorProfil()",
-      text: (P.oblasti || []).filter(o => o.zobrazit !== false).length + " oblastí · " + (P.fazy || []).length + " fáz" + (P.cielovyTermin ? " · cieľ " + repDMR(P.cielovyTermin) : " · bez cieľového termínu") });
+    : { kluc: "profil", nazov: "Profil programu", stav: P.cielovyTermin && (P.fazy || []).length ? "ok" : "pozor", akcia: "repOtvorProfil()",
+      text: (P.oblasti || []).filter(o => o.zobrazit !== false).length + " oblastí · " + ((P.fazy || []).length ? P.fazy.length + " fáz" : "bez fáz (report bez fázových značiek)") +
+        (P.cielovyTermin ? " · cieľ " + repDMR(P.cielovyTermin) : " · bez cieľového termínu") });
   for (const d of ["issue", "ct", "dep"]) {
     const v = repPosledny(d);
     out.push(!v ? { kluc: d, nazov: REP_DRUHY[d], stav: "volitelne", text: "nenahraný (nepovinné)", akcia: pis ? "repVyberSubor('" + d + "')" : "" }
