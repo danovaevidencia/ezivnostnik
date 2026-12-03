@@ -6262,14 +6262,14 @@ function repAnStrana(T, view, kicker, nadpis, zdroj){
   if (zdroj) A.text(REP_L, 7.1, REP_CW, 0.18, repSkrat(zdroj, REP_CW, 7.5, false, T.font), { pt: 7.5, italic: true, color: T.textTer, align: "r" });
   return { A, y };
 }
-// Matica človekodní mesiaca: oblasť | expert… | spolu | od začiatku | plán. Hlavička s menami
-// expertov sa láme; súčtové riadky (mesiac, od začiatku, plán) idú na stranu, kde tabuľka končí.
-// Od začiatku ≥ 75 % plánu je oranžové, nad plán červené. Vráti index prvého nenakresleného riadku.
+// Matica človekodní mesiaca: oblasť | expert… | spolu. Hlavička s menami
+// expertov sa láme; riadok Spolu za mesiac ide na stranu, kde tabuľka končí.
+// Vráti index prvého nenakresleného riadku.
 function repAnExpertiTab(A, T, y, maxY, E, od){
-  const nE = E.stlpce.length, wS = 0.075, wE = Math.min(0.09, 0.47 / Math.max(nE, 1)), wO = 1 - nE * wE - 3 * wS, W = REP_CW;
-  const sirky = [wO].concat(E.stlpce.map(() => wE), [wS, wS, wS]).map(x => x * W), pt = 9, ptH = 7.5, lh = pt * 1.2 / 72, lhH = ptH * 1.2 / 72, pad = 0.05;
-  const c = x => (x ? repAnCislo(x) : ""), far = (kum, plan) => (!plan || !kum ? null : kum > plan ? T.red : kum >= 0.75 * plan ? T.amber : null);
-  const hl = ["Výstup / oblasť"].concat(E.stlpce.map(e => e.nazov), ["Spolu", "Od začiatku", "Plán"]).map((t, j) => repZalom(t, sirky[j] - 0.1, ptH, true, T.font, 4));
+  const nE = E.stlpce.length, wS = 0.075, wE = Math.min(0.09, 0.47 / Math.max(nE, 1)), wO = 1 - nE * wE - wS, W = REP_CW;
+  const sirky = [wO].concat(E.stlpce.map(() => wE), [wS]).map(x => x * W), pt = 9, ptH = 7.5, lh = pt * 1.2 / 72, lhH = ptH * 1.2 / 72, pad = 0.05;
+  const c = x => (x ? repAnCislo(x) : "");
+  const hl = ["Výstup / oblasť"].concat(E.stlpce.map(e => e.nazov), ["Spolu"]).map((t, j) => repZalom(t, sirky[j] - 0.1, ptH, true, T.font, 4));
   const hH = Math.max(...hl.map(b => b.length)) * lhH + 2 * pad;
   A.rect(REP_L, y, W, hH, { fill: T.tableHead });
   let cx = REP_L;
@@ -6286,21 +6286,18 @@ function repAnExpertiTab(A, T, y, maxY, E, od){
     A.line(REP_L, y + h, REP_L + W, y + h, { color: T.border, lw: volby.hrubo ? 1 : 0.5 });
     y += h;
   };
-  const hSuc = lh + 2 * pad, sucty = 2 + (E.planExperti ? 1 : 0);
+  const hSuc = lh + 2 * pad, sucty = 1;
   let i = od;
   for (; i < E.riadky.length; i++) {
     const r = E.riadky[i], nazov = repZalom(r.oblast, sirky[0] - 0.1, pt, false, T.font, 3), h = nazov.length * lh + 2 * pad;
     // posledný riadok sa kreslí len so súčtami pod sebou; inak ide aj so súčtami na ďalšiu stranu
     if (y + h + (i === E.riadky.length - 1 ? sucty * hSuc : 0) > maxY) break;
-    riadok([{ t: nazov }].concat(r.hodnoty.map(v => ({ t: c(v) })), [{ t: c(r.spolu), bold: true }, { t: c(r.kum), color: far(r.kum, r.plan) }, { t: c(r.plan) }]), h, { fill: (i - od) % 2 === 1 ? T.rowTint : null });
+    riadok([{ t: nazov }].concat(r.hodnoty.map(v => ({ t: c(v) })), [{ t: c(r.spolu), bold: true }]), h, { fill: (i - od) % 2 === 1 ? T.rowTint : null });
   }
   if (!E.riadky.length) { A.text(REP_L, y + 0.05, W, 0.3, "V tomto mesiaci súbor nemá žiadne človekodni.", { pt: 10, color: T.textSec }); y += 0.4; }
   if (i < E.riadky.length || y + sucty * hSuc > maxY + 0.01) return i;
   A.line(REP_L, y, REP_L + W, y, { color: T.textSec, lw: 1 });
-  riadok([{ t: ["Spolu za mesiac"] }].concat(E.stlpce.map(e => ({ t: c(e.mesiac) })), [{ t: c(E.spolu) }, { t: "" }, { t: "" }]), hSuc, { tucne: true, fill: T.bgSec });
-  riadok([{ t: ["Od začiatku projektu"] }].concat(E.stlpce.map(e => ({ t: c(e.kum), color: far(e.kum, e.plan) })), [{ t: c(E.kum), color: far(E.kum, E.planExperti || E.plan), bold: true }, { t: "" }, { t: "" }]), hSuc, {});
-  if (sucty === 3) riadok([{ t: ["Plán expertov"] }].concat(E.stlpce.map(e => ({ t: c(e.plan) })), [{ t: c(E.planExperti), bold: true }, { t: "" }, { t: "" }]), hSuc, {});
-  A.text(REP_L, y + 0.04, W, 0.18, "Od začiatku = súčet mesiacov súboru po tento mesiac; oranžová ≥ 75 % plánu, červená nad plán. Stĺpce Od začiatku a Plán patria oblasti v riadku.", { pt: 7.5, italic: true, color: T.textTer });
+  riadok([{ t: ["Spolu za mesiac"] }].concat(E.stlpce.map(e => ({ t: c(e.mesiac) })), [{ t: c(E.spolu) }]), hSuc, { tucne: true, fill: T.bgSec });
   return i;
 }
 function repAnNadpis(A, T, x, y, w, t){ A.text(x, y, w, 0.24, String(t).toUpperCase(), { pt: 10, bold: true, color: T.textSec }); }
