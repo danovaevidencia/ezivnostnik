@@ -1739,7 +1739,7 @@ function repMozemPisat(){ const o = b2bMojaOsoba(); return !!(o && (o.spravca ||
 function repPrekresli(){ if (typeof appB2bReport === "function") appB2bReport(); repOverlayKresli(); repVstupOknoKresli(); }   // samostatný modul Reporting (č. 305)
 function repChyba(e, co){ console.error("Reporting " + co, e); REP.pracuje = ""; alert(co + ": " + ((e && e.message) || e)); repPrekresli(); }
 const REP_DRUHY = { plan: "Plán (MS Project .mpp alebo XML)", issue: "Issue Log", ct: "Commitment Tracker", dep: "Dependency Log", zistenia: "Register zistení",
-  register: "Register projektu (požiadavky, hypotézy, riziká, otvorené body)" };
+  register: "Register projektu (požiadavky, hypotézy, riziká, otvorené body)", md: "Človekodni expertov (mesiace × oblasti × experti)" };
 
 function repZalozkaHtml(){
   repStyl();
@@ -1842,6 +1842,7 @@ async function repNacitajVstup(id){
 function repProtokolText(v){
   const p = v.protokol || {};
   if (v.druh === "register") return repAnProtokolText(p);
+  if (v.druh === "md") return repMdProtokolText(p);
   if (v.druh === "plan") return (p.ulohy || 0) + " úloh · " + (p.milniky || 0) + " míľnikov" + (p.pridane || p.odobrate ? " · +" + (p.pridane || 0) + " / −" + (p.odobrate || 0) + " oproti minulému" : "") + (p.premenovane ? " · " + p.premenovane + " premenovaných" : "");
   const k = [];
   k.push((p.riadky || 0) + " záznamov");
@@ -1860,7 +1861,7 @@ function repProtokolText(v){
 // na jednej obrazovke (pripravenosť, vstupy, cykly) a vstupy sa nahrávali tu, ale
 // vyberali v cykle — v tom sa dalo stratiť (Roman, 3. 12. 2026).
 const REP_STAV_CYKLU = { koncept: "koncept", uzavrety: "uzavretý", odoslany: "odoslaný" };
-const REP_DRUH_KRATKO = { plan: "Plán", issue: "Issue Log", ct: "Commitment Tracker", dep: "Dependency Log", register: "Register projektu" };
+const REP_DRUH_KRATKO = { plan: "Plán", issue: "Issue Log", ct: "Commitment Tracker", dep: "Dependency Log", register: "Register projektu", md: "Človekodni expertov" };
 function repNazovCyklu(c){ return (c && c.nazov) || ("Report k " + repDMR(c && c.stav_ku_dnu)); }
 // Názov s dátumom bez opakovania: „November 2026 · k 4. 11. 2026“, bez vlastného názvu len „Report k 4. 11. 2026“.
 function repNazovSDatumom(c){ return c && c.nazov ? c.nazov + " · k " + repDMR(c.stav_ku_dnu) : repNazovCyklu(c); }
@@ -1954,7 +1955,7 @@ function repReportyHtml(pis){
 }
 
 function repVstupyTabHtml(pis){
-  const sablona = d => d === "plan" || d === "register" ? "" : '<button class="aabtn" title="Prázdna šablóna so zoznamami hodnôt a pokynmi" onclick="repStiahniSablonu(\'' + d + '\')">Šablóna</button>';
+  const sablona = d => d === "plan" || d === "register" || d === "md" ? "" : '<button class="aabtn" title="Prázdna šablóna so zoznamami hodnôt a pokynmi" onclick="repStiahniSablonu(\'' + d + '\')">Šablóna</button>';
   const vstupy = repDruhyVstupov().map(d => {
     const v = repPosledny(d);
     return '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);align-items:center;flex-wrap:wrap"' +
@@ -2017,6 +2018,11 @@ async function repImportSubor(druh, f, volby){
     } else if (druh === "register") {
       const r = repAnRegisterZXlsx(await ensureXLSX(), u8.buffer);
       if (!r.protokol.riadky) { REP.pracuje = ""; repPrekresli(); const t = "v súbore sa nenašiel hárok požiadaviek, hypotéz, rizík ani otvorených bodov"; if (!volby.davka) alert("Register projektu: " + t + "."); return { stav: "chyba", druh, text: "nenahraté — " + t }; }
+      protokol = r.protokol; obsah = r;
+      datumSuboru = f.lastModified ? new Date(f.lastModified).toISOString().slice(0, 10) : null;
+    } else if (druh === "md") {
+      const r = repMdZXlsx(await ensureXLSX(), u8.buffer);
+      if (!r) { REP.pracuje = ""; repPrekresli(); const t = "v súbore sa nenašla tabuľka s hlavičkou Mesiac · Výstup / oblasť · experti a aspoň jedným mesiacom"; if (!volby.davka) alert("Človekodni expertov: " + t + "."); return { stav: "chyba", druh, text: "nenahraté — " + t }; }
       protokol = r.protokol; obsah = r;
       datumSuboru = f.lastModified ? new Date(f.lastModified).toISOString().slice(0, 10) : null;
     } else {
@@ -2232,7 +2238,7 @@ function repNovyDalejHtml(){
     const rovnaky = !!(v && Vp && Vp[d] === id);
     const cip = !v || !pred ? "" : !Vp ? (predChyba ? "" : '<span class="csub" style="margin:0">…</span>') : rovnaky ? '<span class="rep-vcip rep-vcip-stary">nezmenený</span>' : '<span class="rep-vcip rep-vcip-novy">nový</span>';
     if (rovnaky) stare.push(REP_DRUH_KRATKO[d]);
-    return '<tr><th scope="row"><b>' + esc(REP_DRUH_KRATKO[d]) + "</b>" + (d === "plan" ? '<div class="csub" style="margin:0">MS Project</div>' : d === "register" ? '<div class="csub" style="margin:0">požiadavky, riziká, body</div>' : "") + "</th>" +
+    return '<tr><th scope="row"><b>' + esc(REP_DRUH_KRATKO[d]) + "</b>" + (d === "plan" ? '<div class="csub" style="margin:0">MS Project</div>' : d === "register" ? '<div class="csub" style="margin:0">požiadavky, riziká, body</div>' : d === "md" ? '<div class="csub" style="margin:0">mesiace × oblasti × experti</div>' : "") + "</th>" +
       "<td>" + (moz ? '<select aria-label="' + esc(REP_DRUH_KRATKO[d]) + ' pre nový report" onchange="repNovyVstup(\'' + d + '\', this.value)">' + repVstupMoznostiHtml(d, id, d !== "plan") + "</select>" : '<span class="csub" style="margin:0">— program ho zatiaľ nemá</span>') +
       "</td><td>" + cip + "</td>" +
       '<td style="text-align:right">' + (pis ? '<button class="aabtn" onclick="repVyberSubor(\'' + d + '\')">' + (moz ? "Nahrať novší" : "Nahrať") + "</button>" : "") + "</td></tr>";
@@ -2402,7 +2408,7 @@ function repKontextCyklu(){
   if (qa) qa.ragTrend = repRagTrend(O.ragHistoria, qa.rag, REP.cyklus.stav_ku_dnu);
   const B = P.baseline, baseline = B && B.plan && REP.plany[B.plan] ? repBaseline(B, repModelBodu(B.plan, B.stavKuDnu), model, REP.cyklus.stav_ku_dnu, P) : null;
   // šablóna „analytický projekt“ (R15): vlastný model nad plánom a registrom projektu
-  const an = repAnJe(P) ? repAnModel(plan, P, V.register && REP.plany[V.register] ? REP.plany[V.register] : null, REP.cyklus.stav_ku_dnu, (O.usudok || {}).cerpanie) : null;
+  const an = repAnJe(P) ? repAnModel(plan, P, V.register && REP.plany[V.register] ? REP.plany[V.register] : null, REP.cyklus.stav_ku_dnu, (O.usudok || {}).cerpanie, repAnMdVolby(V.md, (O.usudok || {}).mdMesiac)) : null;
   if (an) Object.assign(an, repAnKontextZmien(O, P, an, model));   // porovnanie s minulým cyklom a trend šablóny (R16)
   const view = repView(model, { profil: P, cyklus: O, qa, zmeny, trend, zmenyRegistrov, baseline, an });
   const protokoly = {};
@@ -2439,7 +2445,7 @@ function repKontextZmien(O, P, plan, model, reg){
 // Všetky vstupy, ktoré cyklus potrebuje načítať (vlastné, porovnanie, trend).
 function repVstupyCyklu(O){
   const por = O.porovnanie || {}, s = new Set(Object.values(O.vstupy || {}));
-  const dalsie = new Set([por.plan, por.issue, por.ct, por.dep, por.register].concat(((O.trend || {}).body || []).flatMap(b => [b.plan, b.register])).filter(Boolean));
+  const dalsie = new Set([por.plan, por.issue, por.ct, por.dep, por.register, por.md].concat(((O.trend || {}).body || []).flatMap(b => [b.plan, b.register, b.md])).filter(Boolean));
   return { vlastne: [...s], porovnanie: [...dalsie].filter(id => !s.has(id)) };
 }
 
@@ -2599,7 +2605,7 @@ async function repObdobieKontext(c){
     if (data && data[0]) S = (await b2bEdge("rep_cyklus_verzia_nacitaj", { cyklus: c.id, cislo: data[0].cislo })).obsah || null;
   }
   const reg = {};
-  for (const d of ["plan", "issue", "ct", "dep", "register"]) reg[d] = V[d] ? await repNacitajVstup(V[d]) : null;
+  for (const d of ["plan", "issue", "ct", "dep", "register", "md"]) reg[d] = V[d] ? await repNacitajVstup(V[d]) : null;
   const plan = reg.plan, model = S && S.model ? S.model : plan && P ? repModelBodu(V.plan, stav) : null;
   let il = S ? S.il || null : null, ct = S ? S.ct || null : null, dep = S ? S.dep || null : null;
   if (!S && plan && P) {
@@ -2608,7 +2614,7 @@ async function repObdobieKontext(c){
     ct = reg.ct ? repCtSulad(plan, P, reg.ct.riadky, stav, repAnotPolozky("anotacie_ct")) : null;
     dep = reg.dep ? repDepVyhodnot(reg.dep.riadky, plan, P, ct, stav, issueR) : null;
   }
-  const an = repAnJe(P) && plan ? repAnModel(plan, P, reg.register, stav, (O.usudok || {}).cerpanie) : null;
+  const an = repAnJe(P) && plan ? repAnModel(plan, P, reg.register, stav, (O.usudok || {}).cerpanie, reg.md ? { data: reg.md, mesiac: (O.usudok || {}).mdMesiac } : null) : null;
   return (REP.obdobia[kluc] = { c, V, snimka: !!S, plan, reg, model, il, ct, dep, an });
 }
 function repObdobieKluc(c){ return c ? c.id + "|" + c.verzia + "|" + REP.profilVerzia : ""; }
@@ -3699,7 +3705,8 @@ function repPrenesPorovnanie(po, pred){
   const V = po.vstupy || {};
   if (!V.plan) return {};
   const popis = "cyklus k " + repDMR(pred.stav_ku_dnu);
-  const hod = repAnHodinySnimky((po.usudok || {}).cerpanie), navyse = Object.assign({}, V.register ? { register: V.register } : {}, hod != null ? { hodiny: hod } : {});
+  const hod = repAnHodinySnimky((po.usudok || {}).cerpanie), navyse = Object.assign({}, V.register ? { register: V.register } : {}, hod != null ? { hodiny: hod } : {},
+    V.md ? Object.assign({ md: V.md }, (po.usudok || {}).mdMesiac ? { mdMesiac: po.usudok.mdMesiac } : {}) : {});
   const body = (((po.trend || {}).body) || []).concat([Object.assign({ plan: V.plan, stavKuDnu: pred.stav_ku_dnu, popis }, navyse)]);
   const videne = new Set(), uniq = [];
   for (const b of body) { const k = b.plan + "|" + b.stavKuDnu; if (!videne.has(k)) { videne.add(k); uniq.push(b); } }
@@ -4792,6 +4799,7 @@ function repRozpoznajDruh(X, data, nazov){
   if (/\.(xml|mpp)$/i.test(nazov || "")) return "plan";
   const wb = X.read(data, { type: data instanceof ArrayBuffer ? "array" : "buffer", cellDates: false });
   if (repAnJeRegister(wb.SheetNames)) return "register";
+  if (repMdZZosita(X, wb)) return "md";
   const meno = repNorm(nazov || ""), riadky = {};
   for (const m of wb.SheetNames.slice(0, 12)) riadky[m] = X.utils.sheet_to_json(wb.Sheets[m], { header: 1, raw: true, defval: "", blankrows: true }).slice(0, 15);
   let naj = null;
@@ -5742,10 +5750,11 @@ function repDiagZapni(zap){
 const REP_SABLONY = { standard: "Programová roadmapa", analyticky: "Analytický projekt — požiadavky, hypotézy, výstupy po krokoch" };
 function repAnJe(P){ return !!(P && P.sablona && P.sablona.typ === "analyticky"); }
 function repSablonaNazov(P){ return (P && P.sablona && String(P.sablona.nazov || "").trim()) || ""; }
-// Druhy vstupov, ktoré program ponúka: register projektu len šablóne, ktorá ho číta
+// Druhy vstupov, ktoré program ponúka: register projektu a človekodni expertov len šablóne, ktorá ich číta
 // (alebo keď už nahratý je) — ostatným programom by bol riadok navyše.
 function repDruhyVstupov(){
-  return Object.keys(REP_DRUHY).filter(d => d !== "zistenia" && (d !== "register" || repAnJe(REP.profil) || repAnJe(REP.profilNavrh) || !!repPosledny("register")));
+  const an = repAnJe(REP.profil) || repAnJe(REP.profilNavrh);
+  return Object.keys(REP_DRUHY).filter(d => d !== "zistenia" && ((d !== "register" && d !== "md") || an || !!repPosledny(d)));
 }
 
 // ── Import registra projektu: hárky podľa názvu, stĺpce podľa hlavičky ──
@@ -5847,6 +5856,132 @@ function repAnJeRegister(mena){
   return ma("poziadav") && (ma("hypotez") || ma("rizik"));
 }
 
+// ── Človekodni expertov: Excel „mesiac × výstup/oblasť × expert“ ──
+// Jeden hárok: hlavička Mesiac · Výstup / oblasť · stĺpec na experta · … spolu; pod ňou
+// bloky mesiacov (názov mesiaca v prvom stĺpci, zlúčený cez riadky oblastí; rok z rozsahu
+// „(12.11.-30.11.2026)“ alebo zo susedných blokov). Nad hlavičkou môže byť riadok s plánom
+// MD na experta, za expertmi stĺpec s plánom MD na oblasť. Súčtové riadky a stĺpce sa
+// nečítajú — súčty si report ráta sám. Mená expertov ani oblastí kód nepozná (D12).
+const REP_MD_MESIACE = ["január", "február", "marec", "apríl", "máj", "jún", "júl", "august", "september", "október", "november", "december"];
+function repMdCislo(v){
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  const c = Number(String(v == null ? "" : v).replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(c) ? c : 0;
+}
+function repMdMesiacText(kluc){ return kluc ? REP_MD_MESIACE[+kluc.slice(5, 7) - 1] + " " + kluc.slice(0, 4) : ""; }
+// Doplní bloky bez roka: od bloku s rokom na obe strany (mesiace idú za sebou), bez
+// jediného roka od kotvy (začiatok plánu) — prvý blok je mesiac najbližší ku kotve.
+function repMdRoky(bloky, kotva){
+  let i0 = bloky.findIndex(b => b.rok);
+  if (i0 < 0) {
+    if (!kotva || !bloky.length) return bloky;
+    const kr = +kotva.slice(0, 4), km = +kotva.slice(5, 7), b = bloky[0];
+    b.rok = [kr - 1, kr, kr + 1].sort((x, y) => Math.abs(x * 12 + b.m - kr * 12 - km) - Math.abs(y * 12 + b.m - kr * 12 - km))[0];
+    i0 = 0;
+  }
+  for (let i = i0 + 1; i < bloky.length; i++) if (!bloky[i].rok) bloky[i].rok = bloky[i - 1].rok + (bloky[i].m <= bloky[i - 1].m ? 1 : 0);
+  for (let i = i0 - 1; i >= 0; i--) if (!bloky[i].rok) bloky[i].rok = bloky[i + 1].rok - (bloky[i].m >= bloky[i + 1].m ? 1 : 0);
+  return bloky;
+}
+function repMdZRiadkov(R){
+  const txt = v => String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+  const jeSpolu = n => /(^|[^a-z])(spolu|celkom|sucet)([^a-z]|$)/.test(n);
+  let hi = -1, iO = -1, iM = -1;
+  for (let i = 0; i < Math.min(R.length, 25) && hi < 0; i++) {
+    const n = (R[i] || []).map(repNorm), o = n.findIndex(x => x.indexOf("oblast") >= 0 || x.indexOf("vystup") === 0);
+    if (o < 0) continue;
+    const m = n.findIndex((x, j) => j < o && x.indexOf("mesiac") === 0);
+    if (m < 0 && o === 0) continue;
+    hi = i; iO = o; iM = m >= 0 ? m : o - 1;
+  }
+  if (hi < 0) return null;
+  const H = R[hi].map(txt), stlpce = [];
+  for (let j = iO + 1; j < H.length; j++) { if (!H[j] || jeSpolu(repNorm(H[j]))) break; stlpce.push(j); }
+  if (!stlpce.length) return null;
+  const iPlan = H.findIndex((h, j) => j > stlpce[stlpce.length - 1] && repNorm(h).indexOf("plan") >= 0);
+  // plán MD na experta: posledný riadok nad hlavičkou, ktorý má číslo aspoň pri polovici expertov
+  let planE = null;
+  for (let i = hi - 1; i >= 0 && !planE; i--) { const c = stlpce.map(j => (typeof (R[i] || [])[j] === "number" ? R[i][j] : null)); if (c.filter(x => x != null && x > 0).length * 2 >= stlpce.length) planE = c; }
+  const experti = stlpce.map((j, k) => ({ nazov: H[j], plan: planE && planE[k] > 0 ? planE[k] : null }));
+  const oblasti = [], podla = new Map(), bloky = [];
+  let cur = null, preskocene = 0;
+  for (const r of R.slice(hi + 1)) {
+    const mc = txt(r[iM]);
+    if (mc) {
+      const n = repNorm(mc), mi = REP_AN_MESIACE.findIndex(m => n.indexOf(m) === 0);
+      if (mi >= 0) {
+        const rok = /(20[0-9][0-9])/.exec(mc), roz = /\(([^)]*)\)/.exec(mc);
+        cur = { m: mi + 1, rok: rok ? +rok[1] : null, popis: roz ? roz[1].trim().slice(0, 40) : "", hodnoty: new Map() }; bloky.push(cur);
+      } else if (jeSpolu(n)) { cur = null; continue; }
+    }
+    const nazov = txt(r[iO]);
+    if (!cur || !nazov) continue;
+    const nn = repNorm(nazov);
+    if (jeSpolu(nn)) continue;
+    let o = podla.get(nn);
+    if (o == null) { o = oblasti.length; podla.set(nn, o); oblasti.push({ nazov, plan: null }); }
+    if (iPlan >= 0 && oblasti[o].plan == null && typeof r[iPlan] === "number" && r[iPlan] > 0) oblasti[o].plan = r[iPlan];
+    const v = stlpce.map(j => repMdCislo(r[j]));
+    if (v.some(x => x < 0)) { preskocene++; continue; }
+    if (!v.some(Boolean)) continue;
+    const uz = cur.hodnoty.get(o);
+    cur.hodnoty.set(o, uz ? uz.map((x, k) => x + v[k]) : v);
+  }
+  if (!bloky.length) return null;
+  const bezRoka = bloky.filter(b => !b.rok).length;
+  repMdRoky(bloky, null);
+  const mesiace = bloky.map(b => ({ m: b.m, rok: b.rok, popis: b.popis, riadky: [...b.hodnoty.entries()].sort((a, c) => a[0] - c[0]) }));
+  const md = Math.round(100 * mesiace.reduce((s, b) => s + b.riadky.reduce((t, x) => t + x[1].reduce((u, y) => u + y, 0), 0), 0)) / 100;
+  const kl = b => (b.rok ? b.rok + "-" + String(b.m).padStart(2, "0") : null), kluce = mesiace.map(kl).filter(Boolean).sort();
+  return { experti, oblasti, mesiace,
+    protokol: { experti: experti.length, oblasti: oblasti.length, mesiace: mesiace.length, md, plan: Math.round(100 * experti.reduce((s, e) => s + (e.plan || 0), 0)) / 100, planOblasti: Math.round(100 * oblasti.reduce((s, o) => s + (o.plan || 0), 0)) / 100, od: kluce[0] || null, do: kluce[kluce.length - 1] || null, bezRoka, zaporne: preskocene } };
+}
+// Prvý hárok zošita, ktorý má tvar tabuľky človekodní; null = súbor ním nie je.
+function repMdZZosita(X, wb){
+  for (const m of wb.SheetNames.slice(0, 12)) {
+    const r = repMdZRiadkov(X.utils.sheet_to_json(wb.Sheets[m], { header: 1, raw: true, defval: "", blankrows: true }));
+    if (r && r.protokol.md > 0) return r;
+  }
+  return null;
+}
+function repMdZXlsx(X, data){ return repMdZZosita(X, X.read(data, { type: data instanceof ArrayBuffer ? "array" : "buffer", cellDates: false })); }
+function repMdProtokolText(p){
+  p = p || {};
+  const k = [(p.mesiace || 0) + " mesiacov" + (p.od && p.do ? " (" + repMdMesiacText(p.od) + " – " + repMdMesiacText(p.do) + ")" : ""), (p.experti || 0) + " expertov", (p.oblasti || 0) + " oblastí", repAnCislo(p.md || 0) + " MD" + (p.planOblasti || p.plan ? " z plánu " + repAnCislo(p.planOblasti || p.plan) : "")];
+  if (p.plan && p.planOblasti && p.plan !== p.planOblasti) k.push("plán expertov " + repAnCislo(p.plan) + " MD ≠ plán oblastí " + repAnCislo(p.planOblasti) + " MD");
+  if (p.bezRoka) k.push(p.bezRoka + "× mesiac bez roka (doplnený z poradia)");
+  if (p.zaporne) k.push(p.zaporne + " riadkov so zápornou hodnotou vynechaných");
+  return k.join(" · ");
+}
+// Výťah na zobrazenie: plán a jeden hárok na mesiac.
+function repMdHarky(obsah){
+  const E = obsah.experti || [], O = obsah.oblasti || [], c = x => (x ? repAnCislo(x) : ""), s = v => v.reduce((a, b) => a + b, 0);
+  const H = [{ nazov: "Plán (" + O.length + " oblastí)", stlpce: ["Výstup / oblasť", "Plán MD"], riadky: O.map(o => [o.nazov, c(o.plan)]).concat(E.map(e => ["Expert: " + e.nazov, c(e.plan)])) }];
+  for (const b of obsah.mesiace || []) H.push({ nazov: REP_MESIACE[b.m - 1] + (b.rok ? " " + b.rok : "") + " (" + c(s(b.riadky.map(r => s(r[1])))) + " MD)", stlpce: ["Výstup / oblasť"].concat(E.map(e => e.nazov), ["Spolu"]),
+    riadky: b.riadky.map(r => [(O[r[0]] || {}).nazov || ""].concat(r[1].map(c), [c(s(r[1]))])) });
+  return H;
+}
+function repAnMdVolby(vstupId, mesiac){ const d = vstupId && REP.plany[vstupId]; return d && d.mesiace ? { data: d, mesiac: mesiac || null } : null; }
+// Matica mesiaca: riadky = oblasti, ktorým sa experti v mesiaci venovali, stĺpce = experti.
+// Mesiac = voľba z Úsudku, inak posledný mesiac súboru, ktorý nie je po stave ku dňu.
+// Kumulatív („od začiatku“) = mesiace súboru po vybraný mesiac vrátane.
+function repAnExperti(md, stav, zac, volba){
+  if (!md || !(md.mesiace || []).length || !(md.experti || []).length) return null;
+  const r2 = x => Math.round(x * 100) / 100, sum = v => v.reduce((a, b) => a + b, 0), nE = md.experti.length;
+  const M = repMdRoky(md.mesiace.map(b => Object.assign({}, b)), zac || stav).filter(b => b.rok).map(b => ({ kluc: b.rok + "-" + String(b.m).padStart(2, "0"), b })).sort((a, b) => (a.kluc < b.kluc ? -1 : a.kluc > b.kluc ? 1 : 0));
+  if (!M.length) return null;
+  const doStavu = M.filter(x => x.kluc <= String(stav).slice(0, 7)), predvoleny = (doStavu[doStavu.length - 1] || M[0]).kluc, V = M.find(x => x.kluc === volba) || M.find(x => x.kluc === predvoleny);
+  const kumE = new Array(nE).fill(0), kumO = new Map(), mesE = new Array(nE).fill(0);
+  for (const x of M) { if (x.kluc > V.kluc) break; for (const [o, v] of x.b.riadky) { kumO.set(o, (kumO.get(o) || 0) + sum(v)); v.forEach((h, j) => { if (j < nE) kumE[j] += h; }); } }
+  const riadky = V.b.riadky.filter(([, v]) => sum(v) > 0).map(([o, v]) => { v.forEach((h, j) => { if (j < nE) mesE[j] += h; });
+    return { oblast: (md.oblasti[o] || {}).nazov || "", hodnoty: md.experti.map((e, j) => r2(v[j] || 0)), spolu: r2(sum(v)), kum: r2(kumO.get(o) || 0), plan: (md.oblasti[o] || {}).plan || null }; });
+  const planE = sum(md.experti.map(e => e.plan || 0)), planO = sum((md.oblasti || []).map(o => o.plan || 0));
+  // plán spolu = súčet oblastí (rozpočet výstupov), bez neho súčet expertov; riadok Plán na strane sčíta expertov
+  return { mesiac: V.kluc, predvoleny, popis: V.b.popis || "", riadky, spolu: r2(sum(mesE)), kum: r2(sum(kumE)), plan: r2(planO || planE) || null, planExperti: r2(planE) || null, planOblasti: r2(planO) || null,
+    experti: md.experti.map((e, j) => ({ nazov: e.nazov, plan: e.plan || null, mesiac: r2(mesE[j]), kum: r2(kumE[j]) })),
+    mesiace: M.map(x => ({ mesiac: x.kluc, md: r2(sum(x.b.riadky.map(r => sum(r[1])))) })) };
+}
+
 // ── Model: plán (stav, termíny) × register (atribúty, väzby) ─────
 // „KÓD | text“ alebo „KÓD: text“ na začiatku názvu úlohy.
 function repAnKod(nazov){
@@ -5854,7 +5989,7 @@ function repAnKod(nazov){
   return m ? { kod: m[1].toUpperCase(), text: m[2].trim() } : { kod: "", text: s };
 }
 const REP_AN_MESIACE = ["januar", "februar", "marec", "april", "maj", "jun", "jul", "august", "september", "oktober", "november", "december"];
-function repAnModel(plan, profil, reg, stav, cerpanie){
+function repAnModel(plan, profil, reg, stav, cerpanie, mdVolby){
   const vsetky = plan.ulohy.filter(u => u.uroven >= 1 && String(u.nazov || "").trim())
     .map(u => ({ uid: u.uid, nazov: String(u.nazov).trim(), uroven: u.uroven, pct: u.pct || 0, s: String(u.start || "").slice(0, 10), f: String(u.finish || "").slice(0, 10) }));
   const prazdne = vsetky.filter(u => u.nazov.charAt(0) === "<");
@@ -5959,11 +6094,14 @@ function repAnModel(plan, profil, reg, stav, cerpanie){
 
   // čerpanie človekodní z hodín Pracovného výkazu (snímka v úsudku cyklu)
   const nast = profil.an || {}, hodDen = +nast.hodinDen > 0 ? +nast.hodinDen : 8;
-  const mdLimit = +nast.mdLimit || (reg && +reg.prehlad.mdLimit) || 0, mdHranica = +nast.mdHranica || (reg && +reg.prehlad.mdHranica) || 0;
+  // Súbor človekodní expertov má prednosť pred hodinami z Pracovného výkazu: čerpanie = mesiace súboru po vybraný mesiac.
+  const exp = repAnExperti(mdVolby && mdVolby.data, stav, ZAC, mdVolby && mdVolby.mesiac);
+  const mdLimit = +nast.mdLimit || (reg && +reg.prehlad.mdLimit) || (exp && exp.plan) || 0, mdHranica = +nast.mdHranica || (reg && +reg.prehlad.mdHranica) || 0;
   const md1 = h => Math.round(10 * h / hodDen) / 10;
   const mesiace = cerpanie && cerpanie.mesiace ? Object.keys(cerpanie.mesiace).sort().map(m => ({ mesiac: m, hodiny: +cerpanie.mesiace[m] || 0, md: md1(+cerpanie.mesiace[m] || 0) })) : null;
   const hodSpolu = mesiace ? mesiace.reduce((s, m) => s + m.hodiny, 0) : null;
-  const cerp = { nacitane: mesiace ? (cerpanie.nacitane || null) : null, doDna: mesiace ? (cerpanie.doDna || null) : null, mesiace: mesiace || [], hodiny: hodSpolu, md: mesiace ? md1(hodSpolu) : null, mdLimit, mdHranica, hodDen };
+  const cerp = exp ? { zdroj: "md", nacitane: null, doDna: null, mesiace: exp.mesiace.filter(m => m.mesiac <= exp.mesiac).map(m => ({ mesiac: m.mesiac, hodiny: null, md: m.md })), hodiny: null, md: exp.kum, mdLimit, mdHranica, hodDen, experti: exp }
+    : { nacitane: mesiace ? (cerpanie.nacitane || null) : null, doDna: mesiace ? (cerpanie.doDna || null) : null, mesiace: mesiace || [], hodiny: hodSpolu, md: mesiace ? md1(hodSpolu) : null, mdLimit, mdHranica, hodDen };
 
   // harmonogram prehľadu: skupiny a oblasti profilu, s číslami požiadaviek a bodmi dodávok
   const podlaUid = new Map(U.map(u => [u.uid, u])), skupUid = new Map(skup.filter(g => g.uid != null).map(g => [g.uid, g])), serieUid = new Map(serie.map(s => [s.uid, s]));
@@ -6012,7 +6150,9 @@ function repAnModel(plan, profil, reg, stav, cerpanie){
   if (bezT.length) K("Výstupy bez termínov", bezT.length + " z " + VYST.length + " má všetky úlohy na začiatku projektu (" + repDM(ZAC) + ")", "—", "Koniec projektu ani kritická cesta sa nedajú spoľahlivo vyhodnotiť.");
   if (!plan.ulohy.some(u => u.milnik)) K("Míľniky", "plán nemá ani jeden", "—", "Kroky výstupov sa čítajú podľa názvu úloh.");
   if (prazdne.length) K("Prázdna úloha", prazdne.length + "× úloha bez mena („" + prazdne[0].nazov + "“)", "—", "Report ju vynecháva; v pláne ju treba zmazať.");
-  if (!mesiace) K("Čerpanie človekodní", "plán nenesie prácu ani náklady", mdLimit ? "limit " + mdLimit + " MD" : "—", "Strana čerpania je bez skutočnosti, kým sa v Úsudku nenačítajú hodiny z Pracovného výkazu.");
+  if (exp && exp.planExperti && exp.planOblasti && exp.planExperti !== exp.planOblasti) K("Plán človekodní", "—", "súbor človekodní: experti " + repAnCislo(exp.planExperti) + " MD, oblasti " + repAnCislo(exp.planOblasti) + " MD",
+    "Súčty plánu v súbore nesedia; limit čerpania berie " + (+nast.mdLimit || (reg && +reg.prehlad.mdLimit) ? "hodnotu z profilu alebo registra" : "súčet oblastí") + ".");
+  if (cerp.md == null) K("Čerpanie človekodní", "plán nenesie prácu ani náklady", mdLimit ? "limit " + mdLimit + " MD" : "—", "Strana čerpania je bez skutočnosti, kým sa nenahrá súbor Človekodni expertov alebo sa v Úsudku nenačítajú hodiny z Pracovného výkazu.");
 
   const dodPo = serie.flatMap(s => s.body.filter(b => b.po).map(b => ({ nazov: (s.kod || s.nazov) + " · " + b.popis, f: b.f })));
   const pocty = { dp: DP.length, dpPrijate: DP.filter(d => d.prijata).length, dpPo: DP.filter(d => d.po).length,
@@ -6045,7 +6185,7 @@ function repAnSnimky(an, model, kontext, vybrane){
   const us = (kontext.cyklus || {}).usudok || {}, p = an.pocty, c = an.cerpanie, S = [];
   const zdrojPlan = "MS Project · " + an.pocetUloh + " úloh", zdroj = "Zdroj: " + zdrojPlan + (an.maRegister ? " · register projektu" : "");
   const kpiMd = { typ: "cerpanie", popis: "Čerpanie MD", hodnota: (c.md == null ? "—" : repAnCislo(c.md)) + (c.mdLimit ? " / " + c.mdLimit : ""), pct: c.md != null && c.mdLimit ? Math.min(100, Math.round(100 * c.md / c.mdLimit)) : null,
-    sub: c.md == null ? "hodiny z výkazu nie sú načítané" : "z Pracovného výkazu do " + repDM(c.doDna || an.stav), akcent: c.md == null ? "textSec" : c.mdLimit && c.md > c.mdLimit ? "red" : c.mdHranica && c.md >= c.mdHranica ? "amber" : "green" };
+    sub: c.md == null ? "hodiny z výkazu nie sú načítané" : c.experti ? "človekodni expertov do konca mesiaca " + repMdMesiacText(c.experti.mesiac) : "z Pracovného výkazu do " + repDM(c.doDna || an.stav), akcent: c.md == null ? "textSec" : c.mdLimit && c.md > c.mdLimit ? "red" : c.mdHranica && c.md >= c.mdHranica ? "amber" : "green" };
   const kpi = [{ typ: "postup", popis: "Postup podľa plánu", hodnota: model.program.pct + " %", pct: model.program.pct, sub: String(model.program.metoda).split(" (")[0] }];
   if (p.dp) kpi.push({ typ: "dp", popis: "Dátové požiadavky prijaté", hodnota: p.dpPrijate + " / " + p.dp, sub: p.dpPo + " po termíne", akcent: p.dpPo ? "red" : "green" });
   if (p.hyp) kpi.push({ typ: "hyp", popis: "Hypotézy overené", hodnota: p.hypOverene + " / " + p.hyp, sub: p.hypPripravene + " pripravených na overenie", akcent: "textSec" });
@@ -6106,8 +6246,9 @@ function repAnSnimky(an, model, kontext, vybrane){
     const ine = c.mesiace.filter(m => !pouzite.has(m.mesiac));
     const tabM = serie.length ? null : c.mesiace.map((m, i) => ({ obdobie: REP_MESIACE[+m.mesiac.slice(5, 7) - 1] + " " + m.mesiac.slice(0, 4), body: [], md: m.md, kum: Math.round(10 * c.mesiace.slice(0, i + 1).reduce((s, x) => s + x.md, 0)) / 10 }));
     S.push({ kluc: "an-cerpanie", typ: "anCerpanie", nazov: "Čerpanie MD", zahrnuta: vybrane("an-cerpanie"), cerpanie: { md: c.md, mdLimit: c.mdLimit, mdHranica: c.mdHranica, hodDen: c.hodDen, doDna: c.doDna },
-      serie: serie.map(s => (s.kod ? s.kod + " · " : "") + s.nazov), riadky: tabM || riadky, mimo: serie.length && ine.length ? Math.round(10 * ine.reduce((s, m) => s + m.md, 0)) / 10 : null,
-      zdroj: "Zdroj: " + (c.md != null ? "hodiny z Pracovného výkazu projektu (" + c.hodDen + " h = 1 MD)" : "limit z registra") + (serie.length ? " · termíny dodávok z plánu" : "") });
+      serie: serie.map(s => (s.kod ? s.kod + " · " : "") + s.nazov), riadky: tabM || riadky, mimo: serie.length && ine.length && !c.experti ? Math.round(10 * ine.reduce((s, m) => s + m.md, 0)) / 10 : null,
+      experti: c.experti ? { mesiac: c.experti.mesiac, popis: c.experti.popis, stlpce: c.experti.experti, riadky: c.experti.riadky, spolu: c.experti.spolu, kum: c.experti.kum, plan: c.experti.plan, planExperti: c.experti.planExperti } : null,
+      zdroj: "Zdroj: " + (c.experti ? "súbor Človekodni expertov · od začiatku = mesiace súboru do " + repMdMesiacText(c.experti.mesiac) : c.md != null ? "hodiny z Pracovného výkazu projektu (" + c.hodDen + " h = 1 MD)" : "limit z registra") + (serie.length ? " · termíny dodávok z plánu" : "") });
   }
   S.push({ kluc: "najblizsie", typ: "anNajblizsie", nazov: "Najbližšie týždne", zahrnuta: vybrane("najblizsie"), polozky: an.najblizsie, zdroj: "Zdroj: " + zdrojPlan + " · nehotové úlohy; požiadavky zhrnuté po skupinách" });
   if (an.kontroly.length) S.push({ kluc: "an-kontrola", typ: "anTabulka", nazov: "Kontrola dát", zahrnuta: vybrane("an-kontrola"), kicker: "Príloha · kontrola dát", nadpis: "Nesúlady medzi harmonogramom a registrom", pt: 10, zdroj: "Zdroj: porovnanie plánu a registra projektu",
@@ -6120,6 +6261,47 @@ function repAnStrana(T, view, kicker, nadpis, zdroj){
   const A = repPrvky(T), y = repHlavicka(A, T, kicker, nadpis, "Stav ku dňu " + repDMR(view.stavKuDnu));
   if (zdroj) A.text(REP_L, 7.1, REP_CW, 0.18, repSkrat(zdroj, REP_CW, 7.5, false, T.font), { pt: 7.5, italic: true, color: T.textTer, align: "r" });
   return { A, y };
+}
+// Matica človekodní mesiaca: oblasť | expert… | spolu | od začiatku | plán. Hlavička s menami
+// expertov sa láme; súčtové riadky (mesiac, od začiatku, plán) idú na stranu, kde tabuľka končí.
+// Od začiatku ≥ 75 % plánu je oranžové, nad plán červené. Vráti index prvého nenakresleného riadku.
+function repAnExpertiTab(A, T, y, maxY, E, od){
+  const nE = E.stlpce.length, wS = 0.075, wE = Math.min(0.09, 0.47 / Math.max(nE, 1)), wO = 1 - nE * wE - 3 * wS, W = REP_CW;
+  const sirky = [wO].concat(E.stlpce.map(() => wE), [wS, wS, wS]).map(x => x * W), pt = 9, ptH = 7.5, lh = pt * 1.2 / 72, lhH = ptH * 1.2 / 72, pad = 0.05;
+  const c = x => (x ? repAnCislo(x) : ""), far = (kum, plan) => (!plan || !kum ? null : kum > plan ? T.red : kum >= 0.75 * plan ? T.amber : null);
+  const hl = ["Výstup / oblasť"].concat(E.stlpce.map(e => e.nazov), ["Spolu", "Od začiatku", "Plán"]).map((t, j) => repZalom(t, sirky[j] - 0.1, ptH, true, T.font, 4));
+  const hH = Math.max(...hl.map(b => b.length)) * lhH + 2 * pad;
+  A.rect(REP_L, y, W, hH, { fill: T.tableHead });
+  let cx = REP_L;
+  hl.forEach((b, j) => { A.text(cx + 0.05, y + pad, sirky[j] - 0.1, hH - 2 * pad, b, { pt: ptH, bold: true, color: T.tableHeadText, align: j ? "c" : "l", valign: "m" }); cx += sirky[j]; });
+  y += hH;
+  const riadok = (bunky, h, volby) => {
+    if (volby.fill) A.rect(REP_L, y, W, h, { fill: volby.fill });
+    let x = REP_L;
+    bunky.forEach((b, j) => {
+      const t = j ? [b.t] : b.t;
+      if (t.some(Boolean)) A.text(x + 0.05, y + pad, sirky[j] - 0.1, h - 2 * pad, t, { pt, valign: j ? "m" : "t", align: j ? "c" : "l", color: b.color || T.text, bold: !!(volby.tucne || b.bold || b.color) });
+      x += sirky[j];
+    });
+    A.line(REP_L, y + h, REP_L + W, y + h, { color: T.border, lw: volby.hrubo ? 1 : 0.5 });
+    y += h;
+  };
+  const hSuc = lh + 2 * pad, sucty = 2 + (E.planExperti ? 1 : 0);
+  let i = od;
+  for (; i < E.riadky.length; i++) {
+    const r = E.riadky[i], nazov = repZalom(r.oblast, sirky[0] - 0.1, pt, false, T.font, 3), h = nazov.length * lh + 2 * pad;
+    // posledný riadok sa kreslí len so súčtami pod sebou; inak ide aj so súčtami na ďalšiu stranu
+    if (y + h + (i === E.riadky.length - 1 ? sucty * hSuc : 0) > maxY) break;
+    riadok([{ t: nazov }].concat(r.hodnoty.map(v => ({ t: c(v) })), [{ t: c(r.spolu), bold: true }, { t: c(r.kum), color: far(r.kum, r.plan) }, { t: c(r.plan) }]), h, { fill: (i - od) % 2 === 1 ? T.rowTint : null });
+  }
+  if (!E.riadky.length) { A.text(REP_L, y + 0.05, W, 0.3, "V tomto mesiaci súbor nemá žiadne človekodni.", { pt: 10, color: T.textSec }); y += 0.4; }
+  if (i < E.riadky.length || y + sucty * hSuc > maxY + 0.01) return i;
+  A.line(REP_L, y, REP_L + W, y, { color: T.textSec, lw: 1 });
+  riadok([{ t: ["Spolu za mesiac"] }].concat(E.stlpce.map(e => ({ t: c(e.mesiac) })), [{ t: c(E.spolu) }, { t: "" }, { t: "" }]), hSuc, { tucne: true, fill: T.bgSec });
+  riadok([{ t: ["Od začiatku projektu"] }].concat(E.stlpce.map(e => ({ t: c(e.kum), color: far(e.kum, e.plan) })), [{ t: c(E.kum), color: far(E.kum, E.planExperti || E.plan), bold: true }, { t: "" }, { t: "" }]), hSuc, {});
+  if (sucty === 3) riadok([{ t: ["Plán expertov"] }].concat(E.stlpce.map(e => ({ t: c(e.plan) })), [{ t: c(E.planExperti), bold: true }, { t: "" }, { t: "" }]), hSuc, {});
+  A.text(REP_L, y + 0.04, W, 0.18, "Od začiatku = súčet mesiacov súboru po tento mesiac; oranžová ≥ 75 % plánu, červená nad plán. Stĺpce Od začiatku a Plán patria oblasti v riadku.", { pt: 7.5, italic: true, color: T.textTer });
+  return i;
 }
 function repAnNadpis(A, T, x, y, w, t){ A.text(x, y, w, 0.24, String(t).toUpperCase(), { pt: 10, bold: true, color: T.textSec }); }
 // skladaný pás: časti [{n, farba, text}]; počet vnútri, keď sa zmestí
@@ -6314,10 +6496,11 @@ Object.assign(REP_LAYOUTY, {
     return strany;
   },
   anCerpanie(s, view, T){
-    const { A, y: y0 } = repAnStrana(T, view, "Kapacita a pravidelné dodávky", "Čerpanie človekodní" + (s.serie.length ? " a pravidelné dodávky" : ""), s.zdroj), C = s.cerpanie;
+    const E = s.experti || null, C = s.cerpanie, strany = [];
+    const { A, y: y0 } = repAnStrana(T, view, E ? "Kapacita" : "Kapacita a pravidelné dodávky", E ? "Čerpanie človekodní expertov — " + repMdMesiacText(E.mesiac) : "Čerpanie človekodní" + (s.serie.length ? " a pravidelné dodávky" : ""), s.zdroj);
     let y = y0 + 0.1;
-    repAnNadpis(A, T, REP_L, y, REP_CW, "Čerpanie človekodní" + (C.mdLimit ? " oproti limitu" : "")); y += 0.34;
-    const w = REP_CW, h = 0.5, max = Math.max(C.mdLimit || 0, C.md || 0, 1), xH = C.mdHranica && C.mdLimit ? REP_L + w * Math.min(1, C.mdHranica / max) : null, xLim = C.mdLimit ? REP_L + w * C.mdLimit / max : null;
+    repAnNadpis(A, T, REP_L, y, REP_CW, "Čerpanie človekodní" + (E ? " od začiatku projektu" : "") + (C.mdLimit ? " oproti limitu" : "")); y += E ? 0.3 : 0.34;
+    const w = REP_CW, h = E ? 0.36 : 0.5, max = Math.max(C.mdLimit || 0, C.md || 0, 1), xH = C.mdHranica && C.mdLimit ? REP_L + w * Math.min(1, C.mdHranica / max) : null, xLim = C.mdLimit ? REP_L + w * C.mdLimit / max : null;
     A.rect(REP_L, y, w, h, { fill: T.bgSec, r: T.rounded ? 0.06 : 0 });
     if (xH != null) A.rect(xH, y, xLim - xH, h, { fill: T.amberLt });
     if (C.md == null) A.text(REP_L + 0.2, y, w * 0.7, h, "Skutočné čerpanie nie je načítané — v Úsudku cyklu ho doplní tlačidlo „Načítať z Pracovného výkazu“.", { pt: 11, italic: true, color: T.textSec });
@@ -6331,16 +6514,34 @@ Object.assign(REP_LAYOUTY, {
     A.text(REP_L, y + h + 0.06, 1, 0.2, "0", { pt: 9, color: T.textTer });
     if (xH != null) { const xt = Math.max(REP_L + 0.5, Math.min(REP_W - REP_L - 5, xH - 1.5)); A.text(xt, y + h + 0.06, 3, 0.2, "hranica upozornenia " + C.mdHranica + " MD", { pt: 9, bold: true, color: T.amber, align: "c" }); }
     if (C.mdLimit) A.text(REP_L + w - 2, y + h + 0.06, 2, 0.2, "limit " + C.mdLimit + " MD", { pt: 9, bold: true, color: T.text, align: "r" });
-    y += h + 0.6;
-    repAnNadpis(A, T, REP_L, y, REP_CW, s.serie.length ? "Pravidelné dodávky a vykázané človekodni" : "Vykázané človekodni po mesiacoch"); y += 0.3;
+    y += h + (E ? 0.42 : 0.6);
+    let AT = A;
+    if (E) {
+      // matica mesiaca; čo sa nezmestí, pokračuje na ďalšej strane, pravidelné dodávky idú na vlastnú
+      repAnNadpis(A, T, REP_L, y, REP_CW, "Človekodni za " + repMdMesiacText(E.mesiac) + (E.popis ? " (" + E.popis + ")" : "") + " — oblasti × experti"); y += 0.3;
+      let i = repAnExpertiTab(A, T, y, 6.72, E, 0), n = 0;
+      strany.push({ prvky: A.prvky, nadpis: "Čerpanie MD" });
+      while (i < E.riadky.length && n < 4) {
+        const S2 = repAnStrana(T, view, "Kapacita — pokračovanie", "Čerpanie človekodní expertov — " + repMdMesiacText(E.mesiac), s.zdroj), d = repAnExpertiTab(S2.A, T, S2.y + 0.1, 6.72, E, i);
+        strany.push({ prvky: S2.A.prvky, nadpis: "Čerpanie MD — pokračovanie" });
+        if (d <= i) break;
+        i = d; n++;
+      }
+      if (!s.serie.length) return strany;
+      const S3 = repAnStrana(T, view, "Kapacita a pravidelné dodávky", "Pravidelné dodávky", s.zdroj);
+      AT = S3.A; y = S3.y + 0.1;
+      strany.push({ prvky: AT.prvky, nadpis: "Pravidelné dodávky" });
+    }
+    repAnNadpis(AT, T, REP_L, y, REP_CW, s.serie.length ? (E ? "Pravidelné dodávky a človekodni po mesiacoch" : "Pravidelné dodávky a vykázané človekodni") : "Vykázané človekodni po mesiacoch"); y += 0.3;
     const nS = s.serie.length, wS = nS ? 0.54 / nS : 0;
     const bunka = b => (!b ? "—" : b.hot ? "✓ odovzdané " + repDM(b.f) : b.nenapl ? "bez termínu" : repDM(b.f) + (b.po ? " · po termíne" : ""));
     const md = x => (x == null ? "—" : repAnCislo(x));
     const tab = { stlpce: [{ n: "Obdobie", w: nS ? 0.2 : 0.5 }].concat(s.serie.map(n => ({ n, w: wS })), [{ n: "Vykázané MD", w: nS ? 0.13 : 0.25 }, { n: "Kumulatívne", w: nS ? 0.13 : 0.25 }]), prazdne: "Žiadne vykázané hodiny.",
       riadky: s.riadky.map(r => { const farby = {}; r.body.forEach((b, j) => { if (b && b.po) farby[j + 1] = "red"; else if (b && b.hot) farby[j + 1] = "green"; }); return { b: [r.obdobie].concat(r.body.map(bunka), [md(r.md), md(r.kum)]), farby }; }) };
-    repKresliTabulku(A, T, REP_L, y, REP_CW, tab, 0, 6.6, 10.5);
-    if (s.mimo) A.text(REP_L, 6.7, REP_CW, 0.2, "Mimo období v tabuľke je vykázaných ďalších " + repAnCislo(s.mimo) + " MD (sú v súčte čerpania).", { pt: 9, italic: true, color: T.textTer });
-    return [{ prvky: A.prvky, nadpis: "Čerpanie MD" }];
+    if (E) tab.stlpce[tab.stlpce.length - 2].n = "MD v mesiaci";
+    repKresliTabulku(AT, T, REP_L, y, REP_CW, tab, 0, 6.6, 10.5);
+    if (s.mimo) AT.text(REP_L, 6.7, REP_CW, 0.2, "Mimo období v tabuľke je vykázaných ďalších " + repAnCislo(s.mimo) + " MD (sú v súčte čerpania).", { pt: 9, italic: true, color: T.textTer });
+    return E ? strany : [{ prvky: A.prvky, nadpis: "Čerpanie MD" }];
   },
   anNajblizsie(s, view, T){
     const { A, y: y0 } = repAnStrana(T, view, "Výhľad", "Čo je po termíne a čo nás čaká do štyroch týždňov", s.zdroj), y = y0 + 0.1, pol = s.polozky;
@@ -6434,9 +6635,23 @@ async function repAnCerpanieNacitaj(){
   repPrekresli();
 }
 function repAnCerpanieZrus(){ delete repUsudok().cerpanie; repPrekresli(); }
+// Mesiac matice človekodní expertov; predvolený (posledný mesiac súboru do stavu ku dňu) sa neukladá.
+function repAnMdMesiac(kluc){
+  const u = repUsudok(), e = (REP.kontextAn || {}).predvoleny;
+  if (kluc && kluc !== e) u.mdMesiac = kluc; else delete u.mdMesiac;
+  repPrekresli();
+}
 function repAnCerpanieHtml(K){
   const c = K.an.cerpanie, kon = REP.cyklus.stav === "koncept" && !REP.verziaSnimka && repMozemPisat();
-  const stav = c.md == null ? "Zatiaľ nenačítané — strana Čerpanie MD je bez skutočnosti."
+  if (c.experti) {
+    const E = c.experti;
+    REP.kontextAn = { predvoleny: E.predvoleny };
+    const moz = E.mesiace.map(m => '<option value="' + esc(m.mesiac) + '"' + (m.mesiac === E.mesiac ? " selected" : "") + ">" + esc(repMdMesiacText(m.mesiac) + " · " + repAnCislo(m.md) + " MD" + (m.mesiac === E.predvoleny ? " (podľa stavu ku dňu)" : "")) + "</option>").join("");
+    return '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Čerpanie človekodní</b><div class="csub" style="margin:2px 0 6px">Zo súboru <b>Človekodni expertov</b> (Súbory reportu): strana Čerpanie MD ukáže za vybraný mesiac oblasti v riadkoch a expertov v stĺpcoch; čerpanie od začiatku je súčet mesiacov súboru po tento mesiac. Hodiny z Pracovného výkazu sa v tomto reporte nepoužijú.</div>' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end"><div class="mfield" style="min-width:240px"><label for="repAnMdMes">Mesiac na strane</label>' + (kon ? '<select id="repAnMdMes" onchange="repAnMdMesiac(this.value)">' + moz + "</select>" : "<div>" + esc(repMdMesiacText(E.mesiac)) + "</div>") + "</div>" +
+      '<div style="padding-bottom:6px">Za mesiac <b>' + repAnCislo(E.spolu) + " MD</b> v " + E.riadky.length + " " + repSk(E.riadky.length, "oblasti", "oblastiach", "oblastiach") + " · od začiatku <b>" + repAnCislo(E.kum) + " MD</b>" + (c.mdLimit ? " z " + repAnCislo(c.mdLimit) + " MD (" + Math.round(100 * E.kum / c.mdLimit) + " %)" : "") + "</div></div></div>";
+  }
+  const stav = c.md == null ? "Zatiaľ nenačítané — strana Čerpanie MD je bez skutočnosti. Čerpanie po expertoch a oblastiach prinesie súbor Človekodni expertov (Súbory reportu → Nahrať)."
     : "Načítané " + repDMR(c.nacitane) + ": <b>" + repAnCislo(c.hodiny) + " h = " + repAnCislo(c.md) + " MD</b> do " + repDMR(c.doDna) + (c.mdLimit ? " (limit " + c.mdLimit + " MD)" : "") +
       (c.mesiace.length ? " · " + c.mesiace.map(m => esc(REP_MESIACE[+m.mesiac.slice(5, 7) - 1]) + " " + repAnCislo(m.md)).join(", ") : " · v projekte nie sú vykázané žiadne hodiny");
   return '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Čerpanie človekodní</b><div class="csub" style="margin:2px 0 6px">Hodiny z <b>Pracovného výkazu</b> tohto projektu do stavu ku dňu, rátané ako spoločný výkaz (hodiny dňa, úpravy výkazu, bez interných záznamov); ' + c.hodDen + " h = 1 MD. Do reportu sa uloží snímka — po ďalšom zápise hodín ju načítajte znova.</div>" +
@@ -6459,10 +6674,10 @@ function repAnHodinySnimky(c){
   if (!c || !c.mesiace) return null;
   return Math.round(100 * Object.values(c.mesiace).reduce((s, h) => s + (+h || 0), 0)) / 100;
 }
-function repAnBod(plan, reg, profil, stav, hodiny, pct, popis, vlastnyRegister){
+function repAnBod(plan, reg, profil, stav, hodiny, pct, popis, vlastnyRegister, md){
   const mes = {}; mes[String(stav).slice(0, 7)] = +hodiny || 0;
   const cer = hodiny != null && Number.isFinite(+hodiny) ? { zdroj: "vykazy", doDna: stav, nacitane: stav, mesiace: mes } : null;
-  return { stavKuDnu: stav, popis: popis || "", pct: pct == null ? null : pct, vlastnyRegister: vlastnyRegister !== false, an: repAnModel(plan, profil, reg, stav, cer) };
+  return { stavKuDnu: stav, popis: popis || "", pct: pct == null ? null : pct, vlastnyRegister: vlastnyRegister !== false, an: repAnModel(plan, profil, reg, stav, cer, md || null) };
 }
 function repAnZoznam(xs, n){ n = n || 6; return xs.slice(0, n).join(", ") + (xs.length > n ? " + " + (xs.length - n) + " ďalších" : ""); }
 
@@ -6597,7 +6812,7 @@ function repAnKontextZmien(O, P, an, model){
     const pl = b && b.plan && REP.plany[b.plan];
     if (!pl || !b.stavKuDnu || b.stavKuDnu >= stav) return null;
     const vl = !!(b.register && REP.plany[b.register]), m = repModelBodu(b.plan, b.stavKuDnu);
-    return repAnBod(pl, vl ? REP.plany[b.register] : regT, P, b.stavKuDnu, b.hodiny, m ? m.program.pct : null, b.popis, vl);
+    return repAnBod(pl, vl ? REP.plany[b.register] : regT, P, b.stavKuDnu, b.hodiny, m ? m.program.pct : null, b.popis, vl, repAnMdVolby(b.md, b.mdMesiac));
   };
   const teraz = { stavKuDnu: stav, popis: "tento cyklus", pct: model.program.pct, an, vlastnyRegister: true };
   const pred = bod(por);
@@ -6624,6 +6839,7 @@ function repVstupHarky(druh, obsah){
   if (druh === "plan") return [{ nazov: "Úlohy plánu (" + ((obsah.ulohy || []).length) + ")", stlpce: ["UID", "Úloha", "Začiatok", "Koniec", "% hotové", "Míľnik"],
     riadky: (obsah.ulohy || []).map(u => [String(u.uid), { t: String(u.nazov || ""), uroven: u.uroven || 0, suhrn: !!u.suhrn }, String(u.start || "").slice(0, 10), String(u.finish || "").slice(0, 10), u.pct == null ? "" : String(u.pct), u.milnik ? "áno" : ""]) }];
   if (druh === "register") return [tab("Dátové požiadavky", obsah.poziadavky), tab("Hypotézy", obsah.hypotezy), tab("Riziká", obsah.rizika), tab("Otvorené body", obsah.body)].filter(h => h.riadky.length);
+  if (druh === "md") return repMdHarky(obsah);
   return [tab(REP_DRUHY[druh] || "Záznamy", obsah.riadky)];
 }
 function repVstupyPouziteHtml(){
