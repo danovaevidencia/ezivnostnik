@@ -1862,11 +1862,15 @@ function repProtokolText(v){
 const REP_STAV_CYKLU = { koncept: "koncept", uzavrety: "uzavretý", odoslany: "odoslaný" };
 const REP_DRUH_KRATKO = { plan: "Plán", issue: "Issue Log", ct: "Commitment Tracker", dep: "Dependency Log", register: "Register projektu" };
 function repNazovCyklu(c){ return (c && c.nazov) || ("Report k " + repDMR(c && c.stav_ku_dnu)); }
+// Názov s dátumom bez opakovania: „November 2026 · k 4. 11. 2026“, bez vlastného názvu len „Report k 4. 11. 2026“.
+function repNazovSDatumom(c){ return c && c.nazov ? c.nazov + " · k " + repDMR(c.stav_ku_dnu) : repNazovCyklu(c); }
+// Slovenský počet: repSk(4, "míľnik sa posunul", "míľniky sa posunuli", "míľnikov sa posunulo").
+function repSk(n, jeden, dva, vela){ return n === 1 ? jeden : n >= 2 && n <= 4 ? dva : vela; }
 // S čím sa report porovnáva — menom reportu, keď porovnanie prišlo z neho (popis
 // v dátach ostáva „cyklus k …“, ide aj do zdroja strán reportu).
 function repPorovnaniePopis(por){
   const c = por && por.cyklus && (REP.cykly || []).find(x => x.id === por.cyklus);
-  return c ? repNazovCyklu(c) + " · k " + repDMR(c.stav_ku_dnu) : (por && por.popis) || "staršou snímkou plánu";
+  return c ? repNazovSDatumom(c) : (por && por.popis) || "staršou snímkou plánu";
 }
 // Predošlý report = najbližší starší podľa stavu ku dňu (nie podľa založenia).
 function repCyklusPred(stav, okrem){
@@ -2173,7 +2177,7 @@ function repObsahHotovo(){
 function repNovyPred(){ const st = repDatum(REP.novy.stav); return st ? repCyklusPred(st) : null; }
 function repNovyPredInfoHtml(){
   const st = repDatum(REP.novy.stav), pred = repNovyPred();
-  return !st ? "" : pred ? "Predošlý report: <b>" + esc(repNazovCyklu(pred) + " · k " + repDMR(pred.stav_ku_dnu)) + "</b>" : REP.cykly.length ? "Pred týmto dátumom program report nemá — nový bude prvý v poradí." : "Toto bude prvý report programu.";
+  return !st ? "" : pred ? "Predošlý report: <b>" + esc(repNazovSDatumom(pred)) + "</b>" : REP.cykly.length ? "Pred týmto dátumom program report nemá — nový bude prvý v poradí." : "Toto bude prvý report programu.";
 }
 function repNovyChyba(){
   const N = REP.novy, stav = repDatum(N.stav);
@@ -2217,7 +2221,7 @@ function repNovyHtml(){
 function repNovyDalejHtml(){
   const N = REP.novy, st = repDatum(N.stav), pred = repNovyPred(), pis = repMozemPisat();
   repZabezpecObsah(pred);
-  const Op = pred ? repObsahZCache(pred) : null, Vp = Op ? Op.vstupy || {} : null, predNaz = pred ? repNazovCyklu(pred) + " · k " + repDMR(pred.stav_ku_dnu) : "";
+  const Op = pred ? repObsahZCache(pred) : null, Vp = Op ? Op.vstupy || {} : null, predNaz = pred ? repNazovSDatumom(pred) : "";
   const predChyba = pred && (REP.obsahNacitava || {})[pred.id] === "chyba";
   let h = "";
   // 2 Súbory
@@ -2265,7 +2269,7 @@ function repNovyDalejHtml(){
       : '<div class="rep-volby" role="radiogroup" aria-label="Porovnanie">' +
         (pred ? volba("pred", "Predošlým reportom", esc(predNaz)) : "") +
         (starsie.length ? volba("iny", "Iným reportom", "vyberte zo zoznamu", iny ? '<br><select aria-label="Report na porovnanie" style="margin-top:4px" onchange="repNovyPorovnanie(this.value)">' +
-          starsie.map(c => '<option value="' + esc(c.id) + '"' + (c.id === N.porovnanie ? " selected" : "") + ">" + esc(repNazovCyklu(c) + " · k " + repDMR(c.stav_ku_dnu)) + "</option>").join("") + "</select>" : "") : "") +
+          starsie.map(c => '<option value="' + esc(c.id) + '"' + (c.id === N.porovnanie ? " selected" : "") + ">" + esc(repNazovSDatumom(c)) + "</option>").join("") + "</select>" : "") : "") +
         volba("bez", "Bez porovnania", "report bez strán Zmeny a Zdržania") + "</div>" + trend) +
     '<div class="csub" style="margin:8px 0 0">Baseline programu: ' + (B && B.plan ? "<b>" + esc((B.popis || "plán") + " k " + repDMR(B.stavKuDnu)) + "</b>" : "nie je nastavená") + " — mení sa v záložke Nastavenie programu.</div></section>";
   // Prenos úsudku
@@ -2363,7 +2367,8 @@ async function repOtvorCyklus(id){
     }
     if (iny) REP.cyklusPanel = null;
     REP.obsahCyklov[id] = { verzia: REP.cyklus.verzia, obsah: JSON.parse(JSON.stringify(REP.cyklusObsah)) };
-    REP.krok = REP.cyklus.stav !== "koncept" ? "nahlad" : iny || !REP.krok || REP.krok === "vstupy" ? "kontrola" : REP.krok;
+    const kroky = REP.cyklus.stav === "koncept" ? ["kontrola", "usudok", "nahlad", "export"] : ["prehlad", "nahlad", "export"];
+    REP.krok = iny || !kroky.includes(REP.krok) ? kroky[0] : REP.krok;
     REP.pohlad = "cyklus"; REP.pracuje = "";
   } catch (e) { return repChyba(e, "Report sa nepodarilo načítať"); }
   repPrekresli();
@@ -2441,21 +2446,24 @@ function repVstupyCyklu(O){
 function repCyklusHtml(){
   const c = REP.cyklus, kon = c.stav === "koncept", pis = kon && repMozemPisat();
   if (REP.krok === "vstupy") { REP.krok = "kontrola"; REP.cyklusPanel = "subory"; }
+  if (kon && REP.krok === "prehlad") REP.krok = "kontrola";
+  if (!kon && (REP.krok === "kontrola" || REP.krok === "usudok")) REP.krok = "prehlad";
   const krok = (k, n) => '<button class="aabtn' + (REP.krok === k ? " pri" : "") + '" onclick="REP.krok=\'' + k + '\';repPrekresli()">' + n + '</button>';
-  const hlav = '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;margin:0 2px 10px">' +
-    '<div><button class="aabtn" onclick="REP.pohlad=\'program\';repPrekresli()">‹ ' + esc(REP.program.nazov) + '</button> <b style="margin-left:6px">' + esc(repNazovCyklu(c)) + '</b> <span class="rep-stav rep-stav-' + esc(c.stav) + '">' +
-    esc(REP_STAV_CYKLU[c.stav] || c.stav) + " · verzia " + c.verzia + '</span></div>' +
+  const hlav = '<div class="rep-hlav"><div class="rep-obd-hl"><button class="aabtn" onclick="repOdidZCyklu()">‹ ' + esc(REP.program.nazov) + "</button>" +
+    '<span class="rep-obd-nav">' + repListovanieHtml(c, -1) + '<b class="rep-obd-nazov">' + esc(repNazovCyklu(c)) + "</b>" + repListovanieHtml(c, 1) + "</span>" +
+    '<span class="rep-stav rep-stav-' + esc(c.stav) + '">' + esc(repStavCyklText(c)) + "</span></div>" +
     '<div style="display:flex;gap:6px">' + (pis ? '<button class="aabtn" onclick="repUlozCyklus()">Uložiť</button>' : "") +
     (!kon && repMozemPisat() ? '<button class="aabtn" onclick="repOtvorZnova()">Znova otvoriť</button>' : "") +
     (repJeUzky() ? "" : '<button class="aabtn" onclick="repOverlayOtvor()" title="Náhľad reportu cez celú obrazovku">⛶ Náhľad</button>') + '</div></div>';
   if (repJeUzky()) return hlav + repMobilPrehladHtml();
-  const pas = repCyklusPasHtml(pis) + (REP.cyklusPanel === "subory" ? repCyklusSuboryHtml(pis) : REP.cyklusPanel === "porovnanie" ? repCyklusPanelHtml("Porovnanie a trend", repPorovnanieHtml()) : "");
-  const kroky = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 2px 10px">' + (kon ? krok("kontrola", "1 Kontrola dát") + krok("usudok", "2 Úsudok") : "") + krok("nahlad", (kon ? "3 " : "") + "Náhľad a výber") + krok("export", (kon ? "4 " : "") + "Export") +
+  const pas = (!kon && REP.krok === "prehlad" ? "" : repCyklusPasHtml(pis)) + (!kon && REP.krok === "prehlad" ? "" : REP.cyklusPanel === "subory" ? repCyklusSuboryHtml(pis) : REP.cyklusPanel === "porovnanie" ? repCyklusPanelHtml("Porovnanie a trend", repPorovnanieHtml()) : "");
+  const kroky = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:0 2px 10px">' + (kon ? krok("kontrola", "1 Kontrola dát") + krok("usudok", "2 Úsudok") + krok("nahlad", "3 Náhľad a výber") + krok("export", "4 Export")
+      : krok("prehlad", "Prehľad obdobia") + krok("nahlad", "Náhľad strán") + krok("export", "Export a Výstupy projektu")) +
     (kon ? '<button class="aabtn' + (REP.pomoc ? " pri" : "") + '" style="margin-left:auto" onclick="REP.pomoc=!REP.pomoc;repPrekresli()">? Čo tu robiť</button>' : "") + '</div>';
   let K;
   try { K = repKontextCyklu(); } catch (e) { console.error(e); return hlav + pas + '<div class="card" style="padding:12px;border-color:var(--neg)">Report sa nedá zostaviť: ' + esc(e.message) + '</div>'; }
   if (!K) return hlav + pas + kroky + '<div class="aempty">Report nemá plán alebo program nemá profil' + (pis ? " — vyberte plán cez Zmeniť súbory vyššie." : ".") + "</div>";
-  const telo = REP.krok === "kontrola" ? repKrokKontrola(K) : REP.krok === "usudok" ? repKrokUsudok(K) : REP.krok === "export" ? repKrokExport(K) : repKrokNahlad(K);
+  const telo = REP.krok === "prehlad" ? repObdobieHtml(K) : REP.krok === "kontrola" ? repKrokKontrola(K) : REP.krok === "usudok" ? repKrokUsudok(K) : REP.krok === "export" ? repKrokExport(K) : repKrokNahlad(K);
   return hlav + pas + kroky + (kon ? repPripravenostCyklusHtml(K) + repPomocHtml() : "") + telo;
 }
 // Pás nad krokmi: z akých súborov report vznikol a s čím sa porovnáva. Zelený
@@ -2483,6 +2491,94 @@ function repCyklusSuboryHtml(pis){
         '<td style="text-align:right"><button class="aabtn" onclick="repVyberSubor(\'' + d + '\')">' + (moz ? "Nahrať novší" : "Nahrať") + "</button></td></tr>";
     }).join("") + "</tbody></table></div>" + repSuborInputHtml() + "</div>" : "";
   return repCyklusPanelHtml("Súbory reportu", vyber + (repVstupyPouziteHtml() || '<div class="csub">Report zatiaľ nemá súbory.</div>'));
+}
+// ═══ Obdobie (R17, fáza 2): listovanie ‹ › medzi reportmi a prehľad uzavretého ═══
+// Uzavretý report sa otvára stránkou obdobia: výstupy na stiahnutie, čo sa zmenilo
+// oproti porovnávanému reportu (zo snímky — čísla sedia s tým, čo sa odoslalo),
+// súbory, z ktorých vznikol, a náhľad. Kroky Náhľad a Export ostávajú pre detail.
+// Porovnanie obsahu bez prázdnych objektov a polí: render dopĺňa „usudok: {}“
+// a podobne, to nie je zmena, ktorú treba uložiť.
+function repKanon(x){
+  if (Array.isArray(x)) return x.map(repKanon);
+  if (!x || typeof x !== "object") return x;
+  const o = {};
+  for (const k of Object.keys(x).sort()) {
+    const v = repKanon(x[k]);
+    if (v === undefined || (v && typeof v === "object" && !Object.keys(v).length)) continue;
+    o[k] = v;
+  }
+  return o;
+}
+function repCyklusZmeneny(){
+  const c = REP.cyklus, m = c && REP.obsahCyklov[c.id];
+  if (!c || c.stav !== "koncept" || REP.verziaSnimka || !m || !REP.cyklusObsah) return false;
+  return JSON.stringify(repKanon(REP.cyklusObsah)) !== JSON.stringify(repKanon(m.obsah));
+}
+function repMozemOdist(){ return !repCyklusZmeneny() || confirm("Report má neuložené zmeny. Odísť bez uloženia?"); }
+function repOdidZCyklu(){ if (repMozemOdist()) { REP.pohlad = "program"; repPrekresli(); } }
+function repChodNaCyklus(id){ if (repMozemOdist()) repOtvorCyklus(id); }
+// Susedné reporty podľa stavu ku dňu (nie podľa založenia).
+function repSusedia(c){
+  const zoz = (REP.cykly || []).slice().sort((a, b) => (a.stav_ku_dnu < b.stav_ku_dnu ? -1 : a.stav_ku_dnu > b.stav_ku_dnu ? 1 : 0)), i = zoz.findIndex(x => x.id === c.id);
+  return { pred: i > 0 ? zoz[i - 1] : null, po: i >= 0 && i < zoz.length - 1 ? zoz[i + 1] : null };
+}
+function repListovanieHtml(c, smer){
+  const S = repSusedia(c), x = smer < 0 ? S.pred : S.po;
+  if (!x) return '<button class="aabtn rep-list" disabled aria-label="' + (smer < 0 ? "Starší report nie je" : "Novší report nie je") + '">' + (smer < 0 ? "‹" : "›") + "</button>";
+  const popis = (smer < 0 ? "Predošlý report: " : "Nasledujúci report: ") + repNazovSDatumom(x);
+  return '<button class="aabtn rep-list" title="' + esc(popis) + '" aria-label="' + esc(popis) + '" onclick="repChodNaCyklus(\'' + esc(x.id) + '\')">' + (smer < 0 ? "‹ " : "") + esc(repDMR(x.stav_ku_dnu)) + (smer > 0 ? " ›" : "") + "</button>";
+}
+function repStavCyklText(c){
+  return c.stav === "koncept" ? "koncept · verzia " + c.verzia : (REP_STAV_CYKLU[c.stav] || c.stav) + (c.upravene ? " " + repDMR(String(c.upravene).slice(0, 10)) : "") + " · verzia " + c.verzia;
+}
+
+function repObdobieHtml(K){
+  const c = REP.cyklus;
+  return '<div class="csub" style="margin:0 2px 10px">Stav ku dňu <b>' + esc(repDMR(c.stav_ku_dnu)) + "</b>. Uzavretý report sa nemení — toto je presne to, čo sa vtedy odoslalo" +
+    (REP.verziaSnimka ? "" : " (report je zo starších verzií appky bez snímky — počíta sa z jeho súborov)") + ". Zmena znamená Znova otvoriť a novú verziu.</div>" +
+    '<div class="rep-obd-grid"><div>' + repObdobieVystupyHtml(K) + repObdobieZmenyHtml(K) + "</div><div>" + (repVstupyPouziteHtml() || "") + repObdobieNahladHtml(K) + "</div></div>";
+}
+function repObdobieVystupyHtml(K){
+  const Lr = repLayout(K.view, K.tema, null, { balik: "roadmapa" }), Lq = repLayout(K.view, K.tema, null, { balik: "qa" });
+  const chyby = Lr.problemy.length + Lq.problemy.length, qa = Lq.strany.length > 0, uz = repVystupyVerzie();
+  const btn = (druh, text, pri, dis) => '<button class="aabtn' + (pri ? " pri" : "") + '"' + (dis ? " disabled" : "") + ' onclick="repStiahni(\'' + druh + '\')">' + text + "</button>";
+  return '<section class="card rep-obd-k" aria-labelledby="repObdVys"><h3 id="repObdVys">Výstupy</h3><div class="rep-obd-btn">' +
+    btn("roadmapa", "⬇ " + (repAnJe(REP.profil) ? esc(repSablonaNazov(REP.profil) || "Report") : "Roadmapa") + " (PPTX)", true, chyby || !Lr.strany.length) +
+    (qa ? btn("qa", "⬇ QA report (PPTX)", false, chyby) : "") + btn("pdf", "⬇ PDF", false, chyby) + btn("xlsx", "⬇ Dáta (XLSX)", false, false) +
+    '<button class="aabtn"' + (chyby ? " disabled" : "") + ' onclick="repStiahniEml()" title="Koncept e-mailu so súhrnom a prílohami — prílohy vyberiete v časti Export">✉ E-mail (.eml)</button></div>' +
+    '<div class="csub" style="margin:8px 0 0">' + (chyby ? '<span style="color:var(--neg)">' + chyby + " problémov rozloženia — obrazové výstupy sú zablokované.</span> " : "") +
+    (uz.length ? "Vo Výstupoch projektu: <b>" + esc(uz.map(v => v.cislo + " " + v.nazov).join(" · ")) + "</b>"
+      : REP.verziaSnimka && repMozemPisat() ? 'Do Výstupov projektu ešte neuložené — <button type="button" class="rep-odkaz" onclick="REP.krok=\'export\';repPrekresli()">uložiť v časti Export</button>.' : "") + "</div></section>";
+}
+function repObdobieZmenyHtml(K){
+  const Z = K.zmeny, R = K.zmenyRegistrov, por = (REP.cyklusObsah || {}).porovnanie || {};
+  if (!Z) return '<section class="card rep-obd-k" aria-labelledby="repObdZm"><h3 id="repObdZm">Čo sa zmenilo</h3><div class="csub" style="margin:0">Report nemal porovnanie so starším obdobím — strany Zmeny a Zdržania v ňom nie sú.</div></section>';
+  const s = Z.sumar, r = [], zn = n => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n);
+  const pP = Math.round(s.postupPred), pT = Math.round(s.postupTeraz);
+  r.push([zn(pT - pP) + " p. b.", "postup programu (" + pP + " % → " + pT + " %)", pT > pP ? "lepsie" : pT < pP ? "horsie" : ""]);
+  const naj = Z.posuny.filter(x => x.dni > 0).sort((a, b) => b.dni - a.dni)[0];
+  if (s.posunute) r.push([s.posunute, repSk(s.posunute, "míľnik sa posunul", "míľniky sa posunuli", "míľnikov sa posunulo") + " neskôr" + (naj ? " — najviac „" + naj.nazov + "“ o " + naj.dni + " " + repSk(naj.dni, "deň", "dni", "dní") : ""), "horsie"]);
+  if (s.uvolnene) r.push([s.uvolnene, repSk(s.uvolnene, "míľnik sa posunul", "míľniky sa posunuli", "míľnikov sa posunulo") + " skôr", ""]);
+  if (s.novoOneskorene) r.push([s.novoOneskorene, repSk(s.novoOneskorene, "míľnik je", "míľniky sú", "míľnikov je") + " novo po termíne", "horsie"]);
+  if (s.dokoncene) r.push([s.dokoncene, repSk(s.dokoncene, "míľnik dokončený", "míľniky dokončené", "míľnikov dokončených"), "lepsie"]);
+  if (Z.rozsah && (Z.rozsah.pridane || Z.rozsah.odobrate)) r.push(["+" + Z.rozsah.pridane + " / −" + Z.rozsah.odobrate, "úloh v pláne pribudlo / ubudlo", ""]);
+  if (R && R.sumar) {
+    const q = R.sumar;
+    if (q.noveIssue || q.uzavrete) r.push(["+" + q.noveIssue + " / −" + q.uzavrete, "problémy nové / uzavreté (Issue Log)", ""]);
+    if (q.zavazky) r.push([q.zavazky, repSk(q.zavazky, "zmena", "zmeny", "zmien") + " v záväzkoch", ""]);
+    if (q.zavislosti) r.push([q.zavislosti, repSk(q.zavislosti, "zmena", "zmeny", "zmien") + " v závislostiach", ""]);
+  }
+  return '<section class="card rep-obd-k" aria-labelledby="repObdZm"><h3 id="repObdZm">Čo sa zmenilo od ' + esc(repDMR(Z.pred.stavKuDnu)) + "</h3>" +
+    '<div class="csub" style="margin:0 0 6px">Porovnanie s: ' + esc(repPorovnaniePopis(por)) + " — tie isté čísla ako strany Zmeny a Zdržania v reporte.</div>" +
+    r.map(x => '<div class="rep-obd-zm"><b class="' + (x[2] ? "rep-" + x[2] : "") + '">' + esc(String(x[0])) + "</b><span>" + esc(x[1]) + "</span></div>").join("") +
+    (s.posunute + s.uvolnene + s.novoOneskorene + s.dokoncene === 0 && pT === pP ? '<div class="csub" style="margin:4px 0 0">Bez podstatnej zmeny v míľnikoch.</div>' : "") + "</section>";
+}
+function repObdobieNahladHtml(K){
+  const L = repLayout(K.view, K.tema, null, { balik: "roadmapa" }), nq = repLayout(K.view, K.tema, null, { balik: "qa" }).strany.length;
+  const mini = L.strany.slice(0, 3).map(st => '<button type="button" class="rep-obd-mini" onclick="repOverlayOtvor()" aria-label="' + esc("Otvoriť náhľad — " + (st.nadpis || st.kluc)) + '">' +
+    repSvgStrana(L, st).replace("<svg ", '<svg aria-hidden="true" style="display:block;width:100%;height:auto" ') + "</button>").join("");
+  return '<section class="card rep-obd-k" aria-labelledby="repObdNah"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h3 id="repObdNah">Náhľad · ' + L.strany.length + " strán" + (nq ? " + QA " + nq : "") + "</h3>" +
+    '<button class="aabtn" onclick="repOverlayOtvor()">⛶ Otvoriť</button></div>' + (mini ? '<div class="rep-obd-minis">' + mini + "</div>" : '<div class="csub">Report nemá strany.</div>') + "</section>";
 }
 async function repVyberVstup(druh, id){
   const O = REP.cyklusObsah; O.vstupy = O.vstupy || {};
@@ -2672,6 +2768,7 @@ async function repUzavri(){
       profilVerzia: REP.profilVerzia, vstupy: Object.assign({}, REP.cyklusObsah.vstupy), obsah: REP.cyklusObsah };
     REP.pracuje = "Uzatváram…"; repPrekresli();
     await b2bEdge("rep_cyklus_uzavri", { cyklus: REP.cyklus.id, verzia: REP.cyklus.verzia, obsah: snimka });
+    REP.krok = "prehlad";
     await repOtvorProgram(REP.program.id); await repOtvorCyklus(REP.cyklus.id);
   } catch (e) { repChyba(e, "Report sa nepodarilo uzavrieť"); }
 }
@@ -4474,6 +4571,16 @@ const REP_STYL = [
   ".rep-novy-akcie{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap;margin:4px 2px 20px}",
   ".rep-panel{border:1.5px solid var(--brand);border-radius:12px;padding:10px 12px;margin:-4px 0 12px;background:var(--bg)}",
   ".rep-panel-h{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px}",
+  ".rep-obd-hl{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.rep-obd-nav{display:inline-flex;gap:6px;align-items:center}",
+  ".rep-obd-nazov{font-size:17px;margin:0 4px}.rep-list{min-width:40px}",
+  ".rep-obd-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}@media (max-width:1000px){.rep-obd-grid{grid-template-columns:1fr}}",
+  ".rep-obd-grid>div>.card{margin:0 0 12px!important}.rep-obd-k{padding:12px 16px}.rep-obd-k h3{margin:0 0 8px;font-size:15px}",
+  ".rep-obd-btn{display:flex;gap:6px;flex-wrap:wrap}",
+  ".rep-obd-zm{display:flex;gap:12px;align-items:baseline;padding:6px 0;border-top:1px solid var(--line)}.rep-obd-zm b{min-width:72px;font-size:17px;font-variant-numeric:tabular-nums}",
+  ".rep-lepsie{color:var(--pos)}.rep-horsie{color:var(--neg)}",
+  ".rep-obd-minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}",
+  ".rep-obd-mini{padding:0;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:#fff;cursor:zoom-in}.rep-obd-mini:hover{border-color:var(--brand)}",
+  ".rep-odkaz{background:none;border:0;padding:0;font:inherit;color:var(--brand);text-decoration:underline;cursor:pointer}",
   ".rep-st{font-weight:700;margin-right:6px}",
   ".rep-st-ok{color:var(--pos)}.rep-st-pozor{color:var(--warn)}.rep-st-chyba{color:var(--neg)}.rep-st-treba{color:var(--brand)}.rep-st-volitelne{color:var(--ink-soft)}",
   ".rep-cipy{display:flex;gap:6px;flex-wrap:wrap;margin:0 2px 10px}",
