@@ -640,9 +640,11 @@ async function skolaSpravneOdpovede(ph){
     SKOLA.sb.from('skola_pokusy').select('lekcia_id,kluc,kedy').in('lekcia_id',lekcie).order('kedy',{ascending:true}).limit(1000)]);
   if(pl_.error||po.error) throw pl_.error||po.error;
   const plany=new Map(pl_.data.map(x=>[x.id,x.plan]));
+  /* čas porovnávať ako čas: jsonb aj PostgREST píšu zlomky sekundy bez koncových núl, JS ich dopĺňa */
+  const ms=x=>new Date(x).getTime();
   n.forEach((z,i)=>(z.chyby||[]).forEach((c,j)=>{
-    const x=zle.data.find(y=>y.kluc===z.kluc&&y.kedy===c.kedy&&y.lekcia_id); if(!x) return;
-    const poradie=po.data.filter(y=>y.lekcia_id===x.lekcia_id), idx=poradie.findIndex(y=>y.kedy===x.kedy&&y.kluc===x.kluc);
+    const x=zle.data.find(y=>y.kluc===z.kluc&&ms(y.kedy)===ms(c.kedy)&&y.lekcia_id); if(!x) return;
+    const poradie=po.data.filter(y=>y.lekcia_id===x.lekcia_id), idx=poradie.findIndex(y=>ms(y.kedy)===ms(x.kedy)&&y.kluc===x.kluc);
     const ul=(plany.get(x.lekcia_id)||{}).ulohy||[];
     const u=ul[idx]&&ul[idx].kluc===x.kluc?ul[idx]:(ul.filter(y=>y.kluc===x.kluc).length===1?ul.find(y=>y.kluc===x.kluc):null);
     if(!u||!skolaGen(u.kluc)) return;
