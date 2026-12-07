@@ -275,9 +275,12 @@ function skolaPlanDna(v){
     let sl=skolaSlabeMiesta(prehlad,dnes,new Set(),predmet,gen,nSlabe,false);
     if(sl.length<nSlabe) sl=sl.concat(skolaSlabeMiesta(prehlad,dnes,new Set(),predmet,gen,nSlabe,true).filter(k=>!sl.includes(k))).slice(0,nSlabe);
     for(const k of sl) ulohy.push(uloha(gen.find(g=>g.kluc===k),true));
-    const temy=[...new Set(genPredmetu.map(g=>g.t))];
+    /* skúškové úlohy: úroveň 3 predmetu, každá z inej témy, kým sa dá */
     for(let i=0;ulohy.length<n&&i<40;i++){
-      const g=_skolaVyber(genPredmetu.filter(x=>x.t===temy[Math.floor(r()*temy.length)]),3,pouzite,r); if(g) ulohy.push(uloha(g,false));
+      const temyUz=new Set(ulohy.map(u=>u.kluc.split('.')[1]));
+      const tri=genPredmetu.filter(x=>x.lv===3&&!pouzite.has(x.kluc));
+      const kand=tri.filter(x=>!temyUz.has(x.t)).length?tri.filter(x=>!temyUz.has(x.t)):tri.length?tri:genPredmetu;
+      const g=_skolaVyber(kand,3,pouzite,r); if(g) ulohy.push(uloha(g,false)); else break;
     }
   } else {
     const st=stopy[predmet], c=st.celok;
