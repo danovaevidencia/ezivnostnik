@@ -14,7 +14,7 @@
 const $=s=>document.querySelector(s);
 const app=$('#app'), ov=$('#ov');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const NB=' ';
+const NB='\u00a0';
 const fmt=n=>{ const neg=n<0; n=Math.abs(n); let [i,d]=String(Math.round(n*100)/100).split('.'); if(i.length>4) i=i.replace(/\B(?=(\d{3})+(?!\d))/g,NB); return (neg?'−':'')+i+(d?','+d:''); };
 const pl=(n,a,b,c)=>n===1?a:(n>=2&&n<=4?b:c);
 const eur=c=>{ const e=Math.floor(c/100), ct=c%100; if(!e) return `${ct} ${pl(ct,'cent','centy','centov')}`; return ct?`${e} € ${ct} ${pl(ct,'cent','centy','centov')}`:`${e} €`; };
@@ -39,7 +39,7 @@ function numOpts(a,dist,fmtf){
 }
 /* text */
 const uniq=a=>[...new Set(a)];
-const noDia=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'');
+const noDia=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const norm=s=>String(s).replace(/[„“”"‚‘’']/g,'').replace(/\s+/g,' ').trim().replace(/[.!?,;:]+$/,'').trim();
 const bezHtml=s=>String(s??'').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim();
 
@@ -109,7 +109,7 @@ function examList(){ return P.prijimacka.zoznam(); }
 function retryList(res){ return res.filter(r=>!r.ok).map(r=>{ const g=skolaGen(r.q.kluc); return makeQ(g,r.q.kind==='mc'&&g.k==='open'?'mc':undefined); }); }
 
 /* ================= KONTROLA ODPOVEDE ================= */
-function parseNums(s){ s=String(s).replace(/(\d)[\s ](?=\d{3}\b)/g,'$1'); return (s.match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>parseFloat(x.replace(',','.'))); }
+function parseNums(s){ s=String(s).replace(/(\d)[\s\u00a0](?=\d{3}\b)/g,'$1'); return (s.match(/\d+(?:[.,]\d+)?/g)||[]).map(x=>parseFloat(x.replace(',','.'))); }
 function parseTime(s){ const m=String(s).match(/(\d{1,2})\s*[:.,h ]\s*(\d{2})/); if(m) return (+m[1])*60+(+m[2]); const n=String(s).match(/^\s*(\d{1,2})\s*(hod|h)?\.?\s*$/); return n?(+n[1])*60:null; }
 const lettersOf=s=>String(s).toLowerCase().replace(/[^a-záäčďéíĺľňóôŕšťúýž]/g,'');
 function checkOpen(Q,val){ const t=Q.ans.type;
