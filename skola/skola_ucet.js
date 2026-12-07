@@ -218,7 +218,11 @@ function skolaFormularUctu(mod){
       if(mod==='noveHeslo') U.obnovaHesla=false;
       U.obr=null; U.hlaska='';
       await skolaUcetNacitaj();
-    }catch(err){ console.error('škola: účet',err); hl.textContent=skolaAuthChyba(err); btn.disabled=false; }
+    }catch(err){
+      /* známe chyby (zlé heslo, nepotvrdený e-mail…) appka povie človeku; neznáme aj do konzoly */
+      if(!SKOLA_AUTH_CHYBY.some(([r])=>r.test(String(err&&err.message||err)))) console.error('škola: účet',err);
+      hl.textContent=skolaAuthChyba(err); btn.disabled=false;
+    }
   };
 }
 async function skolaOdhlasit(){
