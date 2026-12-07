@@ -1,4 +1,4 @@
-/* Škola so Sofiou — účet, profily, denná lekcia a prehľad rodiča (fázy S1 a S2,
+/* eŠkola (Škola so Sofiou) — účet, profily, denná lekcia a prehľad rodiča (fázy S1 a S2,
    NAVRH_SKOLA §2, §3, §5, §7). Klasický skript, načítava ho index.html po jadre
    a spoločnom jadre obsahu.
 
@@ -20,6 +20,9 @@ const SKOLA_SB_KEY='sb_publishable_dalCd7TaW7PJ40UD8KN86A_cKiIGRdc';
 /* presná verzia: service worker ju drží v cache (offline štart prihláseného dieťaťa) */
 const SKOLA_SB_LIB='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js';
 const SKOLA_ADRESA='https://ezivnostnik.eu/skola/';
+/* registráciu a nové heslo posiela vlastná edge funkcia (e-maily v dizajne eŠkoly,
+   šablóny prihlasovania eŽivnostníka sa nemenia); odkaz z e-mailu = #overenie=…&typ=… */
+const SKOLA_UCET_FN=SKOLA_SB_URL+'/functions/v1/skola-ucet';
 const SKOLA_AVATARY={sova:'🦉',liska:'🦊',macka:'🐱',pes:'🐶',zajac:'🐰',panda:'🐼',jednorozec:'🦄',lev:'🦁',tucniak:'🐧',zaba:'🐸'};
 const SKOLA_BODY_DOVOD={lekcia:'Dokončená lekcia',spravne:'Správne odpovede',vyborne:'Lekcia nad 90 %',zlepsene:'Zlepšené slabé miesto',
   celok:'Zvládnutý celok',tyzden:'Týždenný cieľ 6 lekcií',prijimacka:'Cvičná prijímačka'};
@@ -62,7 +65,7 @@ function skolaSbNacitaj(){
   return _skolaSbSlub;
 }
 function skolaPoZmeneRelacie(ev,ses){
-  if(ev==='PASSWORD_RECOVERY'){ U.obnovaHesla=true; U.obr=null; renderDomov(); return; }
+  if(ev==='PASSWORD_RECOVERY'){ U.obnovaHesla=U.obnovaHesla||'recovery'; U.obr=null; renderDomov(); return; }
   if(ev==='SIGNED_OUT'){ U.sesia=null; return; }
   if(ses){ U.sesia=ses; U.email=ses.user&&ses.user.email||U.email; U.uid=ses.user&&ses.user.id||U.uid; }
 }
@@ -73,13 +76,60 @@ function skolaUcetMaRelaciu(){
   if(/access_token=|error_description=|type=recovery|[?&]code=/.test(h)) return true;
   return skolaLsCitaj('skola-auth')!==null;
 }
+/* odkaz z e-mailu eŠkoly: #overenie=<token_hash>&typ=signup|recovery (edge skola-ucet) */
+function skolaOdkazZEmailu(){
+  const h=new URLSearchParams(location.hash.replace(/^#/,''));
+  const token=h.get('overenie')||'', typ=h.get('typ')||'';
+  if(!/^[A-Za-z0-9_-]{16,200}$/.test(token)||!/^(signup|recovery)$/.test(typ)) return null;
+  return {token,typ};
+}
+/* Overenie odkazu: token sa z adresy hneď odstráni (nezostane v histórii ani pri
+   zdieľaní), po úspechu sa človek ocitne vo formulári hesla — pri registrácii si ho
+   nastavuje prvýkrát, pri obnove mení. Neplatný odkaz má vlastnú obrazovku. */
+async function skolaOverOdkaz(o){
+  try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){}
+  U.nacitava=true; U.obr=null; U.odkaz=o;
+  if(document.getElementById('app')&&!S) renderDomov();
+  try{
+    const sb=await skolaSbNacitaj();
+    const {data,error}=await sb.auth.verifyOtp({token_hash:o.token,type:o.typ});
+    if(error) throw error;
+    const ses=data&&data.session;
+    if(!ses) throw new Error('Email link is invalid or has expired');
+    U.sesia=ses; U.email=ses.user&&ses.user.email||''; U.uid=ses.user&&ses.user.id||null;
+    U.obnovaHesla=o.typ; U.odkaz=null; U.hlaska='';
+  }catch(e){
+    const m=String(e&&e.message||e||'');
+    U.obr='odkaz'; U.hlaska=/fetch|network|časový/i.test(m)?'siet':'neplatny';
+    if(U.hlaska==='siet') console.error('škola: overenie odkazu',e);
+  }
+  U.nacitava=false;
+  if(!S) renderDomov();
+}
+function skolaOdkazNeplatny(){
+  const siet=U.hlaska==='siet';
+  app.innerHTML=`<section class="card pop" id="odkazNeplatny"><div class="ctitle"><span class="badge">${siet?'📶':'⌛'}</span><h2>${siet?'Bez internetu':'Odkaz už neplatí'}</h2></div>
+    <p>${siet?'Odkaz z e-mailu sa nedá overiť bez pripojenia. Skús to znova, keď bude internet.'
+      :'Odkaz z e-mailu sa dá použiť raz a platí obmedzený čas. Pošli si nový.'}</p>
+    <div class="row">${siet&&U.odkaz?`<button class="btn" type="button" id="odkazZnova">Skúsiť znova</button>`
+      :`<button class="btn" type="button" data-ucet="registracia">Nový odkaz na potvrdenie</button><button class="btn ghost" type="button" data-ucet="zabudnute">Zabudnuté heslo</button>`}
+      <button class="btn ghost" type="button" id="odkazDomov">Domov</button></div></section>`;
+  skolaKartaPrihlaseniaZapoj();
+  const z=$('#odkazZnova'); if(z) z.onclick=()=>skolaOverOdkaz(U.odkaz);
+  $('#odkazDomov').onclick=()=>{ U.obr=null; U.hlaska=''; U.odkaz=null; renderDomov(); };
+}
 function skolaUcetStart(){
   U.zar=skolaLsCitaj('skola_zariadenie');
   SKOLA.poPokuse=(p,stav)=>{ if(!U.profil||U.rodic||U.bezUctu||(!U.sesia&&!U.offline)) return; skolaPokusDoFronty(U.profil.id,p,p.zdroj==='lekcia'&&stav?stav.lekcia:null); skolaSyncNaPozadi(1500); };
   SKOLA.poPrijimacke=x=>{ if(!U.profil||U.rodic||U.bezUctu||(!U.sesia&&!U.offline)) return; skolaPrijimackaDoFronty(U.profil.id,x); skolaSyncNaPozadi(300); };
   addEventListener('online',skolaPoNavrateSiete);
   setInterval(()=>{ if(skolaFronta().pokusy.length||skolaFronta().lekcie.some(l=>l.dokoncit)) skolaSyncNaPozadi(0); },60000);
-  if(skolaUcetMaRelaciu()) skolaUcetNacitaj();
+  /* odkaz z e-mailu môže prísť aj do už otvorenej appky (zmena # bez načítania);
+     tento poslucháč beží pred smerovaním jadra, ktoré tak uvidí už čistú adresu */
+  addEventListener('hashchange',()=>{ const o=skolaOdkazZEmailu(); if(o) skolaOverOdkaz(o); });
+  const odkaz=skolaOdkazZEmailu();
+  if(odkaz) skolaOverOdkaz(odkaz);
+  else if(skolaUcetMaRelaciu()) skolaUcetNacitaj();
 }
 /* Bez siete: posledná kópia stavu, ak patrí účtu, ktorého relácia je v zariadení.
    Ráno býva prístupový token po exspirácii a obnoviť sa nedá — dieťa aj tak
@@ -157,6 +207,7 @@ function skolaStavFrontyObnov(){ const el=$('#syncStav'); const h=skolaStavFront
 function skolaDomovUctu(){
   document.documentElement.dataset.predmet='';
   if(U.sesia||U.offline||U.nacitava) $('#hPopis').innerHTML='Každý deň jedna lekcia, asi 10 minút. Sova Sofia ťa vráti aj k tomu, čo ešte nejde.';
+  if(U.obr==='odkaz'){ skolaOdkazNeplatny(); return true; }
   if(U.obr==='prihlasenie'||U.obr==='registracia'||U.obr==='zabudnute'){ skolaFormularUctu(U.obr); return true; }
   if(U.obnovaHesla){ skolaFormularUctu('noveHeslo'); return true; }
   if(U.nacitava){ app.innerHTML=`<section class="card"><p class="muted">Načítavam účet školy…</p></section>`; return true; }
@@ -186,22 +237,37 @@ function skolaKartaPrihlaseniaZapoj(){ app.querySelectorAll('[data-ucet]').forEa
 
 /* ================= prihlásenie, registrácia, obnova hesla ================= */
 const SKOLA_AUTH_CHYBY=[[/invalid login credentials|invalid_credentials/i,'Nesprávny e-mail alebo heslo.'],
-  [/email not confirmed/i,'E-mail ešte nie je potvrdený — klikni na odkaz v e-maile od Školy so Sofiou.'],
+  [/email not confirmed/i,'E-mail ešte nie je potvrdený — klikni na odkaz v e-maile od eŠkoly.'],
   [/already registered|already been registered/i,'Tento e-mail už má účet — prihlás sa.'],
   [/password.*(characters|short|weak)/i,'Heslo je prislabé — aspoň 8 znakov.'],
   [/rate limit|too many/i,'Priveľa pokusov za sebou — skús to o chvíľu.'],
   [/fetch|network/i,'Bez internetu — skús to znova, keď bude pripojenie.']];
-const skolaAuthChyba=e=>{ const m=String(e&&e.message||e||''); const x=SKOLA_AUTH_CHYBY.find(([r])=>r.test(m)); return x?x[1]:'Nepodarilo sa: '+m; };
+/* chyby z edge funkcie (kod) sú už po slovensky a pre človeka */
+const skolaAuthChyba=e=>{ if(e&&e.kod) return e.message; const m=String(e&&e.message||e||''); const x=SKOLA_AUTH_CHYBY.find(([r])=>r.test(m)); return x?x[1]:'Nepodarilo sa: '+m; };
+/* registrácia a nové heslo: e-mail pošle edge funkcia skola-ucet (bez prihlásenia) */
+async function skolaUcetPoziadaj(akcia,email){
+  const ac=new AbortController(), cas=setTimeout(()=>ac.abort(),20000);
+  try{
+    const r=await fetch(SKOLA_UCET_FN,{method:'POST',headers:{'Content-Type':'application/json',apikey:SKOLA_SB_KEY},body:JSON.stringify({akcia,email}),signal:ac.signal});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok) throw Object.assign(new Error(j.error||('Server odpovedal '+r.status)),{kod:j.kod||'http'});
+    return j;
+  }catch(e){ if(e&&e.name==='AbortError') throw new Error('network: server neodpovedal včas'); throw e; }
+  finally{ clearTimeout(cas); }
+}
 function skolaFormularUctu(mod){
-  const nadpis={prihlasenie:'Prihlásenie rodiča',registracia:'Nový účet rodiča',zabudnute:'Zabudnuté heslo',noveHeslo:'Nové heslo'}[mod];
-  const heslo=mod!=='zabudnute';
+  const prveHeslo=mod==='noveHeslo'&&U.obnovaHesla==='signup';
+  const nadpis={prihlasenie:'Prihlásenie rodiča',registracia:'Nový účet rodiča',zabudnute:'Zabudnuté heslo',noveHeslo:prveHeslo?'Nastav si heslo':'Nové heslo'}[mod];
+  const heslo=mod==='prihlasenie'||mod==='noveHeslo';
   app.innerHTML=`<section class="card pop" id="formUctu"><div class="ctitle"><span class="badge">👪</span><h2>${nadpis}</h2></div>
-    ${mod==='registracia'?`<p class="muted small">Účet Školy so Sofiou je samostatný — nie je to účet eŽivnostníka. Po potvrdení e-mailu ho ešte schváli správca školy; dovtedy fungujú Voľný tréning a Látka bez účtu.</p>`:''}
+    ${mod==='registracia'?`<p class="muted small">Pošleme ti e-mail s odkazom. Po kliknutí si nastavíš heslo. Účet potom ešte schváli správca eŠkoly; dovtedy fungujú Voľný tréning a Látka bez účtu.</p>`:''}
     ${mod==='zabudnute'?`<p class="muted small">Pošleme ti e-mail s odkazom na nastavenie nového hesla.</p>`:''}
+    ${prveHeslo?`<p class="muted small">E-mail${U.email?' <b>'+esc(U.email)+'</b>':''} je potvrdený. Nastav si heslo, ktorým sa budeš prihlasovať (aspoň 8 znakov).</p>`:''}
     <form id="fUcet" class="formular" novalidate>
+      ${mod==='noveHeslo'&&U.email?`<input id="fUser" type="email" autocomplete="username" value="${esc(U.email)}" hidden readonly>`:''}
       ${mod!=='noveHeslo'?`<label>E-mail<input id="fEmail" type="email" autocomplete="email" required value="${esc(U.obrData&&U.obrData.email||'')}"></label>`:''}
       ${heslo?`<label>${mod==='noveHeslo'?'Nové heslo':'Heslo'}<input id="fHeslo" type="password" autocomplete="${mod==='prihlasenie'?'current-password':'new-password'}" minlength="8" required></label>`:''}
-      <div class="row"><button class="btn" type="submit" id="fOdoslat">${{prihlasenie:'Prihlásiť sa',registracia:'Vytvoriť účet',zabudnute:'Poslať odkaz',noveHeslo:'Uložiť heslo'}[mod]}</button>
+      <div class="row"><button class="btn" type="submit" id="fOdoslat">${{prihlasenie:'Prihlásiť sa',registracia:'Poslať odkaz',zabudnute:'Poslať odkaz',noveHeslo:'Uložiť heslo'}[mod]}</button>
         ${mod!=='noveHeslo'?`<button class="btn ghost" type="button" id="fSpat">← Späť</button>`:''}</div>
       <p class="hlaska" id="fHlaska" role="status">${esc(U.hlaska||'')}</p>
     </form>
@@ -218,27 +284,29 @@ function skolaFormularUctu(mod){
     if(heslo&&he.length<8){ hl.textContent='Heslo musí mať aspoň 8 znakov.'; return; }
     btn.disabled=true; hl.textContent='Chvíľu…';
     try{
-      const sb=await skolaSbNacitaj(); let r;
-      if(mod==='prihlasenie') r=await sb.auth.signInWithPassword({email:em,password:he});
-      else if(mod==='registracia') r=await sb.auth.signUp({email:em,password:he,options:{data:{app:'skola'},emailRedirectTo:SKOLA_ADRESA}});
-      else if(mod==='zabudnute') r=await sb.auth.resetPasswordForEmail(em,{redirectTo:SKOLA_ADRESA});
-      else r=await sb.auth.updateUser({password:he});
-      if(r.error) throw r.error;
-      if(mod==='registracia'&&!(r.data&&r.data.session)){
+      if(mod==='registracia'){
+        await skolaUcetPoziadaj('registracia',em);
         U.obr=null; U.hlaska='';
-        app.innerHTML=`<section class="card pop"><div class="ctitle"><span class="badge">✉️</span><h2>Skontroluj e-mail</h2></div>
-          <p>Na <b>${esc(em)}</b> sme poslali odkaz na potvrdenie účtu. Po kliknutí sa vrátiš sem.</p>
-          <p class="muted small">Potom účet ešte schváli správca školy. Ak e-mail nepríde do pár minút, pozri priečinok Spam.</p>
+        app.innerHTML=`<section class="card pop" id="skontrolujEmail"><div class="ctitle"><span class="badge">✉️</span><h2>Skontroluj e-mail</h2></div>
+          <p>Na <b>${esc(em)}</b> sme poslali e-mail od eŠkoly. Klikni v ňom na odkaz a nastav si heslo.</p>
+          <p class="muted small">Ak už na tento e-mail účet máš, v e-maile nájdeš, ako sa prihlásiť. Potom účet ešte schváli správca eŠkoly. Ak e-mail nepríde do pár minút, pozri priečinok Spam.</p>
           <div class="row"><button class="btn ghost" type="button" id="okDomov">Domov</button></div></section>`;
         $('#okDomov').onclick=()=>renderDomov(); return;
       }
-      if(mod==='zabudnute'){ hl.textContent='Ak je e-mail registrovaný, odkaz na nové heslo je na ceste.'; btn.disabled=false; return; }
+      if(mod==='zabudnute'){
+        await skolaUcetPoziadaj('obnova',em);
+        hl.textContent='Ak je e-mail registrovaný v eŠkole, odkaz na nové heslo je na ceste.'; btn.disabled=false; return;
+      }
+      const sb=await skolaSbNacitaj(); let r;
+      if(mod==='prihlasenie') r=await sb.auth.signInWithPassword({email:em,password:he});
+      else r=await sb.auth.updateUser({password:he});
+      if(r.error) throw r.error;
       if(mod==='noveHeslo') U.obnovaHesla=false;
       U.obr=null; U.hlaska='';
       await skolaUcetNacitaj();
     }catch(err){
       /* známe chyby (zlé heslo, nepotvrdený e-mail…) appka povie človeku; neznáme aj do konzoly */
-      if(!SKOLA_AUTH_CHYBY.some(([r])=>r.test(String(err&&err.message||err)))) console.error('škola: účet',err);
+      if(!(err&&err.kod)&&!SKOLA_AUTH_CHYBY.some(([r])=>r.test(String(err&&err.message||err)))) console.error('škola: účet',err);
       hl.textContent=skolaAuthChyba(err); btn.disabled=false;
     }
   };
@@ -580,7 +648,7 @@ async function skolaRodic(){
   window.scrollTo(0,0);
 }
 function skolaRodicBezProfilu(){
-  app.innerHTML=`<section class="card pop"><div class="ctitle"><span class="badge">👋</span><h2>Vitaj v Škole so Sofiou</h2></div>
+  app.innerHTML=`<section class="card pop"><div class="ctitle"><span class="badge">👋</span><h2>Vitaj v eŠkole</h2></div>
     <p>Účet <b>${esc(U.email)}</b> je schválený. Založ profil dieťaťa — stačí krstné meno (alebo prezývka) a obrázok.</p></section>
     ${skolaProfilFormular(null)}
     <div class="row"><button class="btn ghost sm" type="button" id="odhl">Odhlásiť sa</button></div>`;

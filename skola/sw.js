@@ -1,8 +1,8 @@
-// Škola so Sofiou — offline (scope /skola/, NAVRH_SKOLA §9.1).
+// eŠkola — offline (scope /skola/, NAVRH_SKOLA §9.1).
 // VERZIA = SKOLA_VERZIA v index.html (stráži dev/run_testy.js); zvyšuje sa pri
 // KAŽDEJ zmene v skola/ — statika (ikony, manifest) ide z cache, kým sa nezmení.
 // Push a notificationclick pribudnú v S3.
-const VERZIA = "2026.12.07-AB";
+const VERZIA = "2026.12.07-AC";
 const CACHE  = "skola-" + VERZIA;
 const KOD = ["skola_jadro.js", "obsah_spolocne.js", "skola_ucet.js", "obsah_mat.js", "obsah_sjl.js"];
 // Knižnica účtu (supabase-js v presnej verzii, skola_ucet.js): z cache, inak zo
@@ -66,7 +66,7 @@ self.addEventListener("fetch", e => {
         const z = req.mode === "navigate"
           ? await caches.match("./index.html")
           : await caches.match(req) || await caches.match(req, { ignoreSearch: true });
-        return z || new Response("Škola so Sofiou je offline a túto časť ešte nemá uloženú.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+        return z || new Response("eŠkola je offline a túto časť ešte nemá uloženú.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
       }
     })());
     return;

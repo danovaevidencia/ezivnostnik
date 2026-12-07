@@ -139,13 +139,13 @@ const passHTML=(Q,open)=>Q.passage?`<details class="ukazka"${open?' open':''}><s
 /* ================= DOMOV A HLAVIČKA ================= */
 let S=null, TIMER=null;
 const topicTag=tid=>{ const T=P.TOPICS[P.TI[tid]]; return `${T.ic} ${T.n}`; };
-const HLAVICKA_DOMOV={eyebrow:'Prijímačky na 8-ročné gymnázium',nadpis:'Škola so <span>Sofiou</span>',
+const HLAVICKA_DOMOV={eyebrow:'Prijímačky na 8-ročné gymnázium',nadpis:'<span>e</span>Škola',
   popis:'Matematika a slovenčina: tréning podľa tém, látka s hračkami a cvičné prijímačky. Pri každej úlohe je tlačidlo <b>Látka</b> s vysvetlením od Sovy Sofie.'};
 function nastavHlavicku(){
   const h=P?P.hlavicka:HLAVICKA_DOMOV;
   $('#hEyebrow').innerHTML=h.eyebrow; $('#hNadpis').innerHTML=h.nadpis; $('#hPopis').innerHTML=h.popis;
   document.documentElement.dataset.predmet=P?P.id:'';
-  document.title=P?P.nazov+' · Škola so Sofiou':'Škola so Sofiou';
+  document.title=P?P.nazov+' · eŠkola':'eŠkola';
 }
 /* úspešnosť predmetu v tomto prehliadači (bez načítania obsahu) */
 function predmetPokrok(id){ let ok=0,n=0; for(const [k,s] of Object.entries(STATS.temy)) if(k.startsWith(id+'.')){ ok+=s.ok; n+=s.n; } return n?Math.round(ok/n*100):null; }
