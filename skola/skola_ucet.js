@@ -77,26 +77,43 @@ function skolaUcetStart(){
   U.zar=skolaLsCitaj('skola_zariadenie');
   SKOLA.poPokuse=(p,stav)=>{ if(!U.profil||U.rodic||U.bezUctu||(!U.sesia&&!U.offline)) return; skolaPokusDoFronty(U.profil.id,p,p.zdroj==='lekcia'&&stav?stav.lekcia:null); skolaSyncNaPozadi(1500); };
   SKOLA.poPrijimacke=x=>{ if(!U.profil||U.rodic||U.bezUctu||(!U.sesia&&!U.offline)) return; skolaPrijimackaDoFronty(U.profil.id,x); skolaSyncNaPozadi(300); };
-  addEventListener('online',()=>skolaSyncNaPozadi(0));
+  addEventListener('online',skolaPoNavrateSiete);
   setInterval(()=>{ if(skolaFronta().pokusy.length||skolaFronta().lekcie.some(l=>l.dokoncit)) skolaSyncNaPozadi(0); },60000);
   if(skolaUcetMaRelaciu()) skolaUcetNacitaj();
+}
+/* Bez siete: posledná kópia stavu, ak patrí účtu, ktorého relácia je v zariadení.
+   Ráno býva prístupový token po exspirácii a obnoviť sa nedá — dieťa aj tak
+   urobí lekciu do fronty; po návrate siete sa relácia obnoví a fronta odíde. */
+function skolaOfflineZKopie(){
+  const k=skolaLsCitaj('skola_kopia_stav'), rel=skolaLsCitaj('skola-auth');
+  const uid=rel&&(rel.user&&rel.user.id||rel.currentSession&&rel.currentSession.user&&rel.currentSession.user.id);
+  if(!k||!k.stav||!uid||uid!==k.uid) return false;
+  U.stav=k.stav; U.email=k.email; U.uid=k.uid; U.offline=true; U.sesia=null; return true;
 }
 async function skolaUcetNacitaj(){
   U.nacitava=true; U.hlaska='';
   try{
     const sb=await skolaSbNacitaj();
-    const {data}=await sb.auth.getSession();
+    /* supabase-js obnovu prepadnutého tokenu bez siete opakuje desiatky sekúnd —
+       dieťa bez internetu nečaká: rovno kópia, reláciu obnoví návrat siete */
+    if(navigator.onLine===false&&skolaOfflineZKopie()){ U.nacitava=false; if(!S&&!U.obr) renderDomov(); return; }
+    const cas=new Promise(ok=>setTimeout(()=>ok({cas:true}),6000));
+    let x=await Promise.race([sb.auth.getSession(),cas]);
+    if(x.cas){ if(skolaOfflineZKopie()){ U.nacitava=false; if(!S&&!U.obr) renderDomov(); return; } x=await sb.auth.getSession(); }
+    const {data,error}=x;
     U.sesia=data&&data.session||null;
     if(U.sesia){ U.email=U.sesia.user.email||''; U.uid=U.sesia.user.id; await skolaStavNacitaj(); }
+    else if(navigator.onLine===false||(error&&/fetch|network|retryable/i.test(String(error.name)+' '+String(error.message)))) skolaOfflineZKopie();
   }catch(e){
-    console.error('škola: účet',e);
-    /* bez siete a bez knižnice: posledná kópia stavu (ak zariadenie patrí dieťaťu) */
-    const k=skolaLsCitaj('skola_kopia_stav');
-    if(k&&k.stav){ U.stav=k.stav; U.email=k.email; U.uid=k.uid; U.offline=true; } else U.hlaska=e.message||String(e);
+    /* knižnica sa nenačítala (bez siete a ešte nie v cache) */
+    if(!skolaOfflineZKopie()){ console.error('škola: účet',e); U.hlaska=e.message||String(e); }
   }
-  U.nacitava=false; renderDomov();
+  U.nacitava=false;
+  if(!S&&!U.obr) renderDomov();   /* rozrobenú úlohu ani formulár neprekresľovať */
   skolaSyncNaPozadi(0);
 }
+/* návrat siete: offline režim z kópie → obnoviť reláciu a stav, potom fronta */
+function skolaPoNavrateSiete(){ if(U.offline&&!U.nacitava&&skolaLsCitaj('skola-auth')) skolaUcetNacitaj(); else skolaSyncNaPozadi(0); }
 async function skolaStavNacitaj(){
   const r=await skolaRpc('skola_stav');
   if(r.siet){
@@ -139,6 +156,7 @@ function skolaStavFrontyObnov(){ const el=$('#syncStav'); const h=skolaStavFront
 /* Volá ho renderDomov (spoločné jadro). false = bez účtu → domov S0 s kartou prihlásenia. */
 function skolaDomovUctu(){
   document.documentElement.dataset.predmet='';
+  if(U.sesia||U.offline||U.nacitava) $('#hPopis').innerHTML='Každý deň jedna lekcia, asi 10 minút. Sova Sofia ťa vráti aj k tomu, čo ešte nejde.';
   if(U.obr==='prihlasenie'||U.obr==='registracia'||U.obr==='zabudnute'){ skolaFormularUctu(U.obr); return true; }
   if(U.obnovaHesla){ skolaFormularUctu('noveHeslo'); return true; }
   if(U.nacitava){ app.innerHTML=`<section class="card"><p class="muted">Načítavam účet školy…</p></section>`; return true; }
@@ -346,7 +364,7 @@ async function skolaProfilNacitaj(pid){
     return U.data[pid];
   }
   const casy={mat:[],sjl:[],pokusy:[]};
-  if(SKOLA.sb){
+  if(SKOLA.sb&&!skolaBezSiete()){
     const q=await SKOLA.sb.from('skola_pokusy').select('predmet,sekundy,kedy').eq('profil_id',pid).order('kedy',{ascending:false}).limit(300);
     if(q.error) console.error('škola: časy pokusov',q.error);
     else { casy.pokusy=q.data.map(x=>({p:x.predmet,s:x.sekundy,k:x.kedy})); for(const x of q.data) if(casy[x.predmet]) casy[x.predmet].push(x.sekundy); }
@@ -396,7 +414,7 @@ async function skolaDomovDietata(){
   const prij=sobota?((ph.prijimacky||[]).length&&ph.prijimacky[ph.prijimacky.length-1].predmet==='mat'?'sjl':'mat'):null;
   app.innerHTML=`<section class="card pop ahoj"><span class="av">${avatar(p.avatar)}</span><div><h2>Ahoj, ${esc(p.meno)}!</h2><p class="muted small">${d.offline?'Bez internetu — odpovede sa uložia a odošlú neskôr.':skolaPozdrav(ph)}</p></div></section>
   <section class="card">${tile}</section>
-  ${prij?`<section class="card"><div class="ctitle"><span class="badge">⏱️</span><h3>Sobotná cvičná prijímačka</h3></div><p class="muted small">Voliteľná — nie je to dnešná lekcia. ${prij==='mat'?'Matematika 20 úloh, 60 min':'Slovenčina 35 úloh, 60 min'}, body do súťaže raz za týždeň.</p><div class="row"><button class="btn ghost" type="button" id="prijimacka" data-p="${prij}">Spustiť (${prij==='mat'?'matematika':'slovenčina'})</button></div></section>`:''}
+  ${prij?`<section class="card"><div class="ctitle"><span class="badge">⏱️</span><h3>Sobotná cvičná prijímačka</h3></div><p class="muted small">Voliteľná — nie je to dnešná lekcia. ${prij==='mat'?'Matematika 20 úloh, 60 min':'Slovenčina 35 úloh, 60 min'}, body sa rátajú raz za týždeň.</p><div class="row"><button class="btn ghost" type="button" id="prijimacka" data-p="${prij}">Spustiť (${prij==='mat'?'matematika':'slovenčina'})</button></div></section>`:''}
   <section class="card"><div class="ctitle"><span class="badge">📅</span><h3>Tento týždeň ${dniHotove.size} / 6</h3></div><div class="tyzden">${tyzden}</div>
     ${ph.seria?`<p class="small">🔥 Séria: <b>${ph.seria}</b> ${pl(ph.seria,'týždeň','týždne','týždňov')} so splneným cieľom</p>`:''}</section>
   <section class="card"><div class="uroven"><div><div class="eyebrow">Úroveň ${u.cislo||1}</div><h3>${esc(u.nazov||'Vajíčko')}</h3><p class="small"><b>${ph.body}</b> bodov${u.dalsia?` · do „${esc(u.dalsia)}“ chýba ${u.dalsia_od-ph.body}`:''}</p>
@@ -474,7 +492,7 @@ async function skolaLekciaZacni(){
   }
   /* koľko úloh je už zodpovedaných (aj na inom zariadení) — pokračuje sa ďalšou */
   let hotovo=0;
-  if(L.id&&SKOLA.sb&&!d.offline){ const q=await SKOLA.sb.from('skola_pokusy').select('uid').eq('lekcia_id',L.id); if(!q.error) hotovo=q.data.length; }
+  if(L.id&&SKOLA.sb&&!d.offline&&!skolaBezSiete()){ const q=await SKOLA.sb.from('skola_pokusy').select('uid').eq('lekcia_id',L.id); if(!q.error) hotovo=q.data.length; }
   hotovo+=skolaFronta().pokusy.filter(z=>(L.id&&z.lekcia_id===L.id)||(L.klient&&z.lekcia_klient===L.klient)).length;
   const ulohy=(L.plan&&L.plan.ulohy)||[];
   const list=ulohy.map(u=>{
@@ -590,7 +608,7 @@ function skolaRodicPrehlad(prf,ph,d){
     ${sk.zaverecne?`<p class="note">Beží záverečné opakovanie: lekcie sú zo slabých miest a zo skúškových úloh.</p>`:''}</section>
   <section class="card"><div class="ctitle"><span class="badge">📅</span><h3>Splnené dni</h3></div>
     <table class="kal"><thead><tr><th></th>${SKOLA_DNI.map(x=>`<th>${x}</th>`).join('')}<th></th></tr></thead><tbody>
-    ${tyzdne.map(t=>`<tr><th>${skolaDatumText(t.od).replace(/ \d{4}$/,'')}</th>${t.dni.map(x=>`<td class="${x.l&&x.l.stav==='hotova'?'ok':x.l?'roz':''}${x.dd===dnes?' dnes':''}" title="${skolaDatumText(x.dd)}${x.l?' · '+(x.l.predmet==='mat'?'matematika':'slovenčina')+(x.l.spolu?' '+x.l.spravne+'/'+x.l.spolu:''):''}">${x.l&&x.l.stav==='hotova'?(x.l.predmet==='mat'?'M':'S'):''}</td>`).join('')}<td class="${t.n>=6?'good':''}">${t.n}/6</td></tr>`).join('')}
+    ${tyzdne.map(t=>`<tr><th>${(+t.od.slice(8))+'.'+(+t.od.slice(5,7))+'.'}</th>${t.dni.map(x=>`<td class="${x.l&&x.l.stav==='hotova'?'ok':x.l?'roz':''}${x.dd===dnes?' dnes':''}" title="${skolaDatumText(x.dd)}${x.l?' · '+(x.l.predmet==='mat'?'matematika':'slovenčina')+(x.l.spolu?' '+x.l.spravne+'/'+x.l.spolu:''):''}">${x.l&&x.l.stav==='hotova'?(x.l.predmet==='mat'?'M':'S'):''}</td>`).join('')}<td class="${t.n>=6?'good':''}">${t.n}/6</td></tr>`).join('')}
     </tbody></table><p class="muted small">M = matematika, S = slovenčina; svetlé = lekcia začatá, nedokončená.</p></section>`;
 }
 function skolaRodicNedari(ph){
@@ -611,7 +629,7 @@ function skolaNedariZapoj(ph){
    (poradie pokusov v lekcii = poradie úloh). Pokus z voľného tréningu seed na
    serveri nemá (návrh admin_111) — vtedy sa správne riešenie neukáže. */
 async function skolaSpravneOdpovede(ph){
-  const n=ph.nedari||[]; if(!n.length||!SKOLA.sb) return;
+  const n=ph.nedari||[]; if(!n.length||!SKOLA.sb||skolaBezSiete()) return;
   const kluce=n.map(z=>z.kluc);
   const zle=await SKOLA.sb.from('skola_pokusy').select('kluc,kedy,lekcia_id,odpoved').eq('profil_id',U.rodicProfil).eq('spravne',false).in('kluc',kluce).order('kedy',{ascending:false}).limit(60);
   if(zle.error) throw zle.error;

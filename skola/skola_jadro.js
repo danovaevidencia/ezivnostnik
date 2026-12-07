@@ -338,11 +338,18 @@ function skolaGeneratory(){ return [...SKOLA.gen.values()].map(g=>({kluc:g.kluc,
 /* ================= server: RPC a offline fronta (NAVRH §7, §8) ================= */
 /* SKOLA.sb = klient supabase-js (skola_ucet.js, storageKey 'skola-auth'). Odpoveď
    {data, chyba, siet}: siet = požiadavka neodišla (offline) — fronta ostáva. */
+/* Bez siete sa nečaká: supabase-js pred každou požiadavkou obnovuje prepadnutý
+   token a bez siete to opakuje desiatky sekúnd. Strop 25 s = výpadok (všetky
+   zápisy školy sú idempotentné okrem prijímačky — návrh admin_111). */
+const skolaBezSiete=()=>typeof navigator!=='undefined'&&navigator.onLine===false;
 async function skolaRpc(nazov,args){
   if(!SKOLA.sb) return {data:null,chyba:'Účet školy nie je načítaný.',siet:true};
+  if(skolaBezSiete()) return {data:null,chyba:'Bez internetu.',siet:true};
   let r;
-  try{ r=await SKOLA.sb.rpc(nazov,args||{}); }
+  let strop=null;
+  try{ r=await Promise.race([SKOLA.sb.rpc(nazov,args||{}),new Promise(ok=>{ strop=setTimeout(()=>ok({error:{message:'Server neodpovedal do 25 s.'},status:0}),25000); })]); }
   catch(e){ return {data:null,chyba:String(e&&e.message||e),siet:true}; }
+  finally{ clearTimeout(strop); }
   if(r.error){ const siet=!r.status||r.status===0; if(!siet) console.error('škola rpc '+nazov,r.error); return {data:null,chyba:r.error.message||'chyba servera',kod:r.error.code||'',siet}; }
   return {data:r.data,chyba:null,siet:false};
 }
