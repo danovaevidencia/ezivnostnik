@@ -2,9 +2,13 @@
 // VERZIA = SKOLA_VERZIA v index.html (stráži dev/run_testy.js); zvyšuje sa pri
 // KAŽDEJ zmene v skola/ — statika (ikony, manifest) ide z cache, kým sa nezmení.
 // Push a notificationclick pribudnú v S3.
-const VERZIA = "2026.12.07-AA";
+const VERZIA = "2026.12.07-AB";
 const CACHE  = "skola-" + VERZIA;
-const KOD = ["skola_jadro.js", "obsah_spolocne.js", "obsah_mat.js", "obsah_sjl.js"];
+const KOD = ["skola_jadro.js", "obsah_spolocne.js", "skola_ucet.js", "obsah_mat.js", "obsah_sjl.js"];
+// Knižnica účtu (supabase-js v presnej verzii, skola_ucet.js): z cache, inak zo
+// siete a uložiť — prihlásené dieťa tak otvorí lekciu aj bez internetu. V ZAKLAD
+// nie je: inštalácia nesmie padnúť na výpadku CDN a bez účtu ju netreba.
+const KNIZNICA = /^https:\/\/cdn\.jsdelivr\.net\/npm\/@supabase\/supabase-js@\d+\.\d+\.\d+\//;
 // Po inštalácii je offline celá škola, aj predmet, ktorý ešte nebol otvorený.
 const ZAKLAD = [
   "./", "./index.html", "./manifest.webmanifest", "./ikona.svg",
@@ -37,7 +41,7 @@ self.addEventListener("fetch", e => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   // písma: z cache, inak zo siete a uložiť (ako hry/sw.js)
-  if (/fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
+  if (/fonts\.(googleapis|gstatic)\.com$/.test(url.hostname) || KNIZNICA.test(req.url)) {
     e.respondWith(caches.match(req).then(z => z || fetch(req).then(r => {
       if (r.ok || r.type === "opaque") { const k = r.clone(); caches.open(CACHE).then(c => c.put(req, k)); }
       return r;

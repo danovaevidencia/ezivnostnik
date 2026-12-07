@@ -63,14 +63,14 @@ function sova(mood,cls){
 }
 
 /* ================= ŠTATISTIKY voľného tréningu (len v tomto prehliadači) ================= */
-/* jediný kľúč localStorage školy; téma = "predmet.tema" */
+/* kľúč skola-stats-v1 (úložisko zariadenia cez skolaLsCitaj/skolaLsUloz v jadre); téma = "predmet.tema" */
 const SKEY='skola-stats-v1';
 let STATS={temy:{},prijimacky:{}};
-try{ const s=JSON.parse(localStorage.getItem(SKEY)||'null'); if(s&&s.temy) STATS={temy:s.temy,prijimacky:s.prijimacky||{}}; }catch(e){}
-const saveStats=()=>{ try{ localStorage.setItem(SKEY,JSON.stringify(STATS)); }catch(e){} };
+{ const s=skolaLsCitaj(SKEY); if(s&&s.temy) STATS={temy:s.temy,prijimacky:s.prijimacky||{}}; }
+const saveStats=()=>{ skolaLsUloz(SKEY,STATS); };
 const stat=(tema,ok_)=>{ const s=STATS.temy[tema]||(STATS.temy[tema]={ok:0,n:0}); s.n++; if(ok_) s.ok++; saveStats(); };
 
-/* ================= POKUS (v S0 len do pamäte) ================= */
+/* ================= POKUS (do pamäte; prihlásené dieťa aj do offline fronty) ================= */
 /* odpoveď tak, ako ju uvidí rodič v „Kde sa nedarí“ (S2): písmeno aj text možnosti */
 function odpovedText(Q,a){
   let t='';
@@ -82,7 +82,10 @@ function odpovedText(Q,a){
 function zapisPokus(Q,a,ok_,sekundy,zdroj){
   const p={kedy:new Date().toISOString(),zdroj,predmet:Q.predmet,tema:Q.topic,kluc:Q.kluc,uroven:Q.lv,druh:Q.kind,
     spravne:!!ok_,odpoved:odpovedText(Q,a),sekundy,seed:Q.seed??null};
-  SKOLA.pokusy.push(p); return p;
+  SKOLA.pokusy.push(p);
+  /* S1: účet školy (skola_ucet.js) zapíše pokus prihláseného dieťaťa do fronty */
+  if(SKOLA.poPokuse) try{ SKOLA.poPokuse(p,S); }catch(e){ console.error('škola: pokus do fronty',e); }
+  return p;
 }
 
 /* ================= ZOSTAVENIE ÚLOH ================= */
@@ -149,11 +152,14 @@ function predmetPokrok(id){ let ok=0,n=0; for(const [k,s] of Object.entries(STAT
 let INSTAL=null;
 function renderDomov(){
   S=null; clearInterval(TIMER); closeLesson(); P=null; nastavHlavicku();
+  /* prihlásený účet školy má vlastný domov (skola_ucet.js); bez účtu domov S0 */
+  if(typeof skolaDomovUctu==='function'&&skolaDomovUctu()){ window.scrollTo(0,0); return; }
   app.innerHTML=`<section class="card pop">
     <div class="ctitle"><span class="badge">▶</span><h2>Vyber si predmet</h2></div>
     <div class="predmety">${SKOLA_PREDMETY.map(p=>{ const pk=predmetPokrok(p.id); return `<a class="predmet" href="#${p.id}" data-p="${p.id}"><span class="ic">${p.ikona}</span><b>${p.nazov}</b><small>${p.popis}</small>${pk===null?'':`<span class="pg" title="správne ${pk} %"><i style="width:${pk}%"></i></span>`}</a>`; }).join('')}</div>
-  </section>${INSTAL?`<section class="card"><div class="row"><button class="btn ghost" type="button" id="instal">📲 Nainštalovať do telefónu</button><span class="muted small">Potom sa otvorí ako appka a funguje aj bez internetu.</span></div></section>`:''}`;
+  </section>${typeof skolaKartaPrihlasenia==='function'?skolaKartaPrihlasenia():''}${INSTAL?`<section class="card"><div class="row"><button class="btn ghost" type="button" id="instal">📲 Nainštalovať do telefónu</button><span class="muted small">Potom sa otvorí ako appka a funguje aj bez internetu.</span></div></section>`:''}`;
   const ib=$('#instal'); if(ib) ib.onclick=async()=>{ const e=INSTAL; INSTAL=null; if(!e) return; e.prompt(); try{ await e.userChoice; }catch(_){} renderDomov(); };
+  if(typeof skolaKartaPrihlaseniaZapoj==='function') skolaKartaPrihlaseniaZapoj();
   window.scrollTo(0,0);
 }
 function renderHome(scrollTo){
@@ -239,19 +245,22 @@ function feedbackHTML(Q,a,ok_){
 }
 function renderQ(){
   const Q=S.list[S.i], st={a:Q.kind==='multi'?[]:undefined,locked:false,t0:Date.now()};
+  /* denná lekcia mieša predmety (návrat k slabým miestam) — predmet podľa úlohy */
+  if(S.zmiesane&&(!P||P.id!==Q.predmet)){ P=SKOLA.predmety[Q.predmet]; nastavHlavicku(); }
+  const lekcia=S.mode==='lekcia';
   app.innerHTML=`<section class="card q pop">
-    <div class="qtop"><span class="tag">${topicTag(Q.topic)}</span><span class="tag hot">${Q.pts} b</span><span class="sp"></span><span class="count">${S.i+1} / ${S.list.length} · ★ ${S.pts}</span><button class="x" type="button" id="quit" aria-label="Ukončiť">✕</button></div>
+    <div class="qtop"><span class="tag">${topicTag(Q.topic)}</span>${lekcia?'':`<span class="tag hot">${Q.pts} b</span>`}${Q.opakovanie?'<span class="tag g">↺ Návrat k slabému miestu</span>':''}<span class="sp"></span><span class="count">${lekcia?'úloha ':''}${S.i+1} / ${S.list.length}${lekcia?'':` · ★ ${S.pts}`}</span><button class="x" type="button" id="quit" aria-label="${lekcia?'Prerušiť lekciu':'Ukončiť'}">✕</button></div>
     <div class="bar"><i style="width:${S.i/S.list.length*100}%"></i></div>
     ${passHTML(Q,true)}<div class="qtext">${Q.q}</div>${Q.fig?`<div class="fig">${Q.fig}</div>`:''}
     <div class="kind">${kindHint(Q)}</div>
     <div id="ans">${answerArea(Q,st.a,false)}</div>
     <div id="fb"></div>
-    <div class="navrow"><button class="btn lat" type="button" id="lat">📖 Látka</button><span class="sp"></span><button class="btn" type="button" id="chk" ${Q.kind==='mc'?'hidden':''}>Skontrolovať</button><button class="btn hot" type="button" id="next" hidden>${S.i<S.list.length-1?'Ďalej →':'Výsledky'}</button></div>
+    <div class="navrow"><button class="btn lat" type="button" id="lat">📖 Látka</button><span class="sp"></span><button class="btn" type="button" id="chk" ${Q.kind==='mc'?'hidden':''}>Skontrolovať</button><button class="btn hot" type="button" id="next" hidden>${S.i<S.list.length-1?'Ďalej →':lekcia?'Dokončiť lekciu ✓':'Výsledky'}</button></div>
   </section>`;
-  $('#quit').onclick=()=>renderHome(); $('#lat').onclick=()=>openLesson(Q.topic);
+  $('#quit').onclick=()=>S.spat?S.spat():renderHome(); $('#lat').onclick=()=>openLesson(Q.topic);
   const finish=()=>{ if(st.locked) return; const a=Q.kind==='open'?$('#inp').value:st.a; if(!answered(Q,a)){ const z=$('#ans'); replay(z,'shake'); return; }
     st.locked=true; const ok_=grade(Q,a), sekundy=Math.max(0,Math.round((Date.now()-st.t0)/1000));
-    if(ok_) S.pts+=Q.pts; const p=zapisPokus(Q,a,ok_,sekundy,'trening'); S.res.push({q:Q,a,ok:ok_,sekundy,odpoved:p.odpoved}); stat(Q.predmet+'.'+Q.topic,ok_);
+    if(ok_) S.pts+=Q.pts; const p=zapisPokus(Q,a,ok_,sekundy,S.zdroj||'trening'); S.res.push({q:Q,a,ok:ok_,sekundy,odpoved:p.odpoved}); stat(Q.predmet+'.'+Q.topic,ok_);
     if(Q.kind==='open'){ const inp=$('#inp'); inp.disabled=true; inp.classList.add(ok_?'right':'wrong'); }
     else app.querySelectorAll('.opt').forEach(b=>{ const i=+b.dataset.i; b.disabled=true; const correct=Q.kind==='mc'?i===Q.a:Q.ok[i]; const chosen=Q.kind==='mc'?a===i:a.includes(i);
       b.classList.remove('sel'); if(correct&&chosen) b.classList.add('right'); else if(chosen) b.classList.add('wrong'); else if(correct) b.classList.add(Q.kind==='multi'?'miss':'right'); else b.classList.add('dim'); });
@@ -260,7 +269,7 @@ function renderQ(){
   app.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{ if(st.locked) return; const i=+b.dataset.i;
     if(Q.kind==='mc'){ st.a=i; finish(); return; }
     const k=st.a.indexOf(i); k<0?st.a.push(i):st.a.splice(k,1); b.classList.toggle('sel'); });
-  $('#chk').onclick=finish; $('#next').onclick=()=>{ if(S.i<S.list.length-1){ S.i++; renderQ(); window.scrollTo(0,0); } else renderResults(); };
+  $('#chk').onclick=finish; $('#next').onclick=()=>{ if(S.i<S.list.length-1){ S.i++; renderQ(); window.scrollTo(0,0); } else if(S.naKonci) S.naKonci(); else renderResults(); };
   const inp=$('#inp'); if(inp){ inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); if(!st.locked) finish(); else $('#next').click(); } }); if(matchMedia('(hover:hover)').matches) inp.focus({preventScroll:true}); }
 }
 document.addEventListener('keydown',e=>{ if(e.key!=='Enter'||!ov.hidden||!S||S.mode==='exam') return; const nx=$('#next'); if(nx&&!nx.hidden&&document.activeElement!==nx&&document.activeElement?.id!=='inp'){ e.preventDefault(); nx.click(); } });
@@ -323,6 +332,9 @@ function finishExam(timeout){
     return {q,a,ok:ok_,sekundy,odpoved:p?p.odpoved:''}; });
   S.pts=S.res.reduce((n,r)=>n+(r.ok?r.q.pts:0),0);
   S.res.forEach(r=>stat(r.q.predmet+'.'+r.q.topic,r.ok)); STATS.prijimacky[P.id]={pts:S.pts,max:S.max,d:Date.now()}; saveStats();
+  /* S1: prihlásené dieťa — skola_prijimacka_zapis (body raz za týždeň počíta server) */
+  if(SKOLA.poPrijimacke) try{ SKOLA.poPrijimacke({predmet:P.id,body:S.pts,max:S.max,trvanie_min:Math.min(300,Math.max(0,used)),
+    vysledky:{spravne:S.res.filter(r=>r.ok).length,uloh:S.res.length,cas_vyprsal:!!timeout}}); }catch(e){ console.error('škola: prijímačka do fronty',e); }
   const p=Math.round(S.pts/S.max*100);
   app.innerHTML=`<section class="card pop"><div class="res-top">${sova(p>=60?'happy':'oops','mascot')}<div><div class="big">${S.pts} / ${S.max}</div><div class="muted">bodov · ${p} % · ${timeout?'čas vypršal':`čas ${Math.min(S.min,Math.max(1,used))} min`}</div></div></div>
     <h3>Body podľa tém</h3>${topicBars(S.res)}
@@ -356,6 +368,7 @@ function smeruj(){
 }
 function skolaStart(){
   $('#mascot').innerHTML=sova('happy');
+  if(typeof skolaUcetStart==='function') skolaUcetStart();
   addEventListener('hashchange',smeruj);
   addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); INSTAL=e; if(!P&&!S) renderDomov(); });
   addEventListener('appinstalled',()=>{ INSTAL=null; });
