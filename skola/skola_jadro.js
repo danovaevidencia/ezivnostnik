@@ -12,11 +12,42 @@
      predmet.tema.nazov, jedinečný, zamrazený vo vzorke skola_kluce.json. */
 'use strict';
 
-/* ================= predmety (pre domov, bez načítania obsahu) ================= */
+/* ================= predmety a sekcie (pre domov, bez načítania obsahu) =========
+   SKOLA_PREDMETY — prijímačkové predmety (dnešný domov s dennou lekciou). NEMENIŤ
+   pre školské učivo: plánovač, CELKY aj prijímačka stoja na mat/sjl.
+   SKOLA_SEKCIE — dobrovoľné školské učivo po ročníkoch (NAVRH §18.3–18.5). Cieľ
+   profilu (skola_profily.ciel) určuje domov: 'prijimacky-8g' = denná lekcia +
+   sekcia 5. ročníka, 'skola-3' = len sekcia 3. ročníka, bez dennej lekcie.
+   Biely zoznam predmetov je tu jediný zdroj v JS — SKOLA_KLUC sa z neho odvodí.
+   Druhá kópia zoznamu je v SQL (admin_113); zhodu drží kontrolný SELECT migrácie. */
 const SKOLA_PREDMETY=[
   {id:'mat',nazov:'Matematika',ikona:'🔢',popis:'Čísla, slovné úlohy, čas, logika a geometria'},
   {id:'sjl',nazov:'Slovenčina',ikona:'📖',popis:'Pravopis, gramatika, sloh, literatúra a čítanie'},
 ];
+const SKOLA_SEKCIE=[
+  {ciel:'skola-3',rocnik:3,nazov:'3. ročník',popis:'Dobrovoľné precvičovanie — body a odznaky, žiadna povinnosť',predmety:[
+    {id:'sjl3',nazov:'Slovenský jazyk',ikona:'✍️',popis:'Vybrané slová, spodobovanie'},
+    {id:'cit3',nazov:'Čítanie',ikona:'📚',popis:'Literárne pojmy, rozprávky'},
+    {id:'mat3',nazov:'Násobilka',ikona:'✖️',popis:'Malá násobilka s lienkou Bodkou'},
+    {id:'prv3',nazov:'Prírodoveda',ikona:'🌿',popis:'Neživá príroda, ľudské telo'},
+    {id:'vla3',nazov:'Vlastiveda',ikona:'🗺️',popis:'Moja obec a okolie'},
+  ]},
+  {ciel:'prijimacky-8g',rocnik:5,nazov:'5. ročník',popis:'Dobrovoľné precvičovanie popri príprave na prijímačky',predmety:[
+    {id:'sjl5',nazov:'Slovenčina 5. r.',ikona:'📝',popis:'Gramatika, slovné druhy, pády'},
+    {id:'lit5',nazov:'Literatúra 5. r.',ikona:'🐉',popis:'Rozprávky s Dráčikom'},
+    {id:'geo',nazov:'Geografia',ikona:'🌍',popis:'Planéta Zem, mapa a glóbus'},
+    {id:'dej',nazov:'Dejepis',ikona:'🏺',popis:'Cesta časom s Časkom'},
+    {id:'anj',nazov:'Angličtina',ikona:'🔤',popis:'Slovíčka a frázy, Unit 1'},
+    {id:'bio',nazov:'Biológia',ikona:'🌲',popis:'Les so Žaluďkom'},
+  ]},
+];
+const SKOLA_CIELE=SKOLA_SEKCIE.map(s=>s.ciel);
+/* Všetky známe predmety (prijímačky + sekcie) a odvodený tvar kľúča generátora. */
+const SKOLA_KODY=[...SKOLA_PREDMETY,...SKOLA_SEKCIE.flatMap(s=>s.predmety)].map(p=>p.id);
+const skolaPredmetyVsetky=()=>[...SKOLA_PREDMETY,...SKOLA_SEKCIE.flatMap(s=>s.predmety)];
+const skolaPredmetMeta=id=>skolaPredmetyVsetky().find(p=>p.id===id)||null;
+const skolaZnamyPredmet=id=>SKOLA_KODY.includes(id);
+const skolaSekciaCiela=ciel=>SKOLA_SEKCIE.find(s=>s.ciel===ciel)||null;
 
 /* ================= náhoda so seedom ================= */
 /* mulberry32 — 32-bitový generátor, ten istý seed dá tú istú postupnosť. */
@@ -56,7 +87,8 @@ const pickN=(a,n)=>shuffle(a).slice(0,n);
 
 /* ================= register generátorov ================= */
 const SKOLA={predmety:{},gen:new Map(),pokusy:[],cakam:{}};
-const SKOLA_KLUC=/^(mat|sjl)\.[a-z0-9]+\.[a-z0-9_]+$/;
+/* Tvar kľúča generátora: <predmet>.<tema>.<nazov>, predmet z bieleho zoznamu vyššie. */
+const SKOLA_KLUC=new RegExp('^('+SKOLA_KODY.join('|')+')[.][a-z0-9]+[.][a-z0-9_]+$');
 /* Obsah predmetu sa registruje jedným volaním:
      skolaPredmet('mat', function(J){ const G=J.G, reg=J.reg; …; return {TOPICS, L, W, toMC, …}; });
    reg(tema, uroven, druh, kluc, f) — kľúč je povinný a jedinečný naprieč predmetmi. */
@@ -91,7 +123,7 @@ function skolaNacitajSkript(subor){
 }
 function skolaNacitajPredmet(id){
   if(SKOLA.predmety[id]) return Promise.resolve(SKOLA.predmety[id]);
-  if(!SKOLA_PREDMETY.some(p=>p.id===id)) return Promise.reject(new Error('Neznámy predmet '+id));
+  if(!skolaZnamyPredmet(id)) return Promise.reject(new Error('Neznámy predmet '+id));
   if(!SKOLA.cakam[id]){
     let ok,chyba; const pr=new Promise((a,b)=>{ ok=a; chyba=b; });
     SKOLA.cakam[id]={ok,chyba,pr};
