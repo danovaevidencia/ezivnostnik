@@ -74,9 +74,13 @@ const stat=(tema,ok_)=>{ const s=STATS.temy[tema]||(STATS.temy[tema]={ok:0,n:0})
 /* odpoveď tak, ako ju uvidí rodič v „Kde sa nedarí“ (S2): písmeno aj text možnosti */
 function odpovedText(Q,a){
   let t='';
-  if(Q.kind==='open') t=String(a??'').trim();
-  else if(Q.kind==='mc') t=a===undefined||a===null?'':LET[a]+(Q.optFigs?'':') '+bezHtml(Q.opts[a]));
-  else t=(Array.isArray(a)?[...a].sort((x,y)=>x-y):[]).map(i=>LET[i]+(Q.optFigs?'':') '+bezHtml(Q.opts[i]))).join(' · ');
+  if(KIND_PISANA.includes(Q.kind)) t=String(a??'').trim();
+  else if(KIND_JEDNA.includes(Q.kind)) t=a===undefined||a===null?'':LET[a]+(Q.optFigs?'':') '+bezHtml(Q.opts[a]));
+  else if(KIND_VIAC.includes(Q.kind)) t=(Array.isArray(a)?[...a].sort((x,y)=>x-y):[]).map(i=>LET[i]+(Q.optFigs?'':') '+bezHtml(Q.opts[i]))).join(' · ');
+  else if(Q.kind==='fill') t=(Array.isArray(a)?a:[]).map(x=>String(x??'').trim()).join(', ');
+  else if(Q.kind==='match') t=(Array.isArray(a)?a:[]).map((r,i)=>`${bezHtml(Q.lavy[i])}→${r==null?'–':bezHtml(Q.pravy[r])}`).join(' · ');
+  else if(Q.kind==='sort') t=(Array.isArray(a)?a:[]).map((k,i)=>`${bezHtml(Q.polozky[i])}:${k==null?'–':bezHtml(Q.kat[k])}`).join(' · ');
+  else if(Q.kind==='order') t=(Array.isArray(a)?a:[]).map(i=>i==null?'–':bezHtml(Q.polozky[i])).join(' → ');
   return t.slice(0,200);
 }
 function zapisPokus(Q,a,ok_,sekundy,zdroj){
@@ -90,7 +94,21 @@ function zapisPokus(Q,a,ok_,sekundy,zdroj){
 
 /* ================= ZOSTAVENIE ÚLOH ================= */
 let P=null;   /* otvorený predmet (obsah_*.js po načítaní) */
-const PTS={mc:2,multi:3,open:2};
+/* Druhy úloh (NAVRH §18.6). mc/multi/open sú prijímačkové; školské učivo pridáva
+   pick (podmnožina), gap (medzera v texte), fill (viac políčok – i/y), match
+   (párovanie), sort (triedenie do kategórií), order (poradie). Kategórie určujú,
+   ako sa úloha zobrazí, kontroluje a serializuje — runner nemá vetvu na každý druh. */
+const KIND_JEDNA=['mc'];                 /* jedna možnosť (index) */
+const KIND_VIAC=['multi','pick'];        /* podmnožina možností (pole indexov) */
+const KIND_PISANA=['open','gap'];        /* písaná odpoveď (Q.ans, reťazec) */
+const KIND_POLIA=['fill'];               /* viac písaných políčok (Q.polia, pole reťazcov) */
+const KIND_PRIRAD=['match','sort'];      /* priradenie (pole cieľov pre každú položku) */
+const KIND_PORADIE=['order'];            /* poradie (pole pôvodných indexov v poradí dieťaťa) */
+const PTS={mc:2,multi:3,open:2,pick:3,gap:2,fill:3,match:3,sort:3,order:3};
+/* správny cieľ priradenia: match = spoj (pravý k ľavému), sort = kam (kategória položky) */
+const priradCiel=Q=>Q.kind==='match'?Q.spoj:Q.kam;
+/* kontrola jedného písaného políčka (fill) — rovnako ako open/word (dĺžne, mäkčene) */
+function checkPole(p,val){ const v=norm(val??''); return (p.acc||[p.A]).some(a=>p.cs?norm(a)===v:norm(a).toLowerCase()===v.toLowerCase()); }
 /* úloha z generátora: vlastný seed → tá istá úloha na každom zariadení */
 function makeQ(g,force,seed){
   const pr=SKOLA.predmety[g.predmet], s=seed==null?skolaNovySeed():seed>>>0;
@@ -130,10 +148,44 @@ function nearMiss(Q,val){ if(Q.kind!=='open'||val===undefined||val===null||Strin
   if(Q.ans.acc.some(a=>noDia(norm(a)).toLowerCase()===noDia(v).toLowerCase()&&norm(a).toLowerCase()!==v.toLowerCase())) return 'Skoro! Slovo máš dobre, ale skontroluj <b>dĺžne a mäkčene</b>.';
   if(Q.ans.cs&&Q.ans.acc.some(a=>norm(a).toLowerCase()===v.toLowerCase())) return 'Skoro! Slová sú správne, ale pozri sa na <b>veľké a malé písmená</b>.';
   return ''; }
-function grade(Q,a){ if(Q.kind==='mc') return a===Q.a; if(Q.kind==='multi') return Array.isArray(a)&&Q.ok.every((o,i)=>o===a.includes(i)); return a!==undefined&&a!==null&&String(a).trim()!==''&&checkOpen(Q,a); }
-const answered=(Q,a)=>Q.kind==='mc'?a!==undefined&&a!==null:Q.kind==='multi'?Array.isArray(a)&&a.length>0:a!==undefined&&String(a).trim()!=='';
-const ansShow=Q=>Q.kind==='open'?Q.A:Q.kind==='mc'?(Q.optFigs?`možnosť ${LET[Q.a]}`:`${LET[Q.a]}) ${Q.opts[Q.a]}`):Q.opts.map((o,i)=>Q.ok[i]?`${LET[i]}`:null).filter(Boolean).join(', ');
-const kindHint=Q=>Q.kind==='mc'?'Jedna správna odpoveď · 2 body':Q.kind==='multi'?'Označ <b>všetky</b> správne možnosti (môže ich byť 1 až 4) · 3 body len za úplne správnu odpoveď':P.texty.otvorena;
+function grade(Q,a){
+  if(KIND_JEDNA.includes(Q.kind)) return a===Q.a;
+  if(KIND_VIAC.includes(Q.kind)) return Array.isArray(a)&&Q.ok.every((o,i)=>o===a.includes(i));
+  if(KIND_PISANA.includes(Q.kind)) return a!==undefined&&a!==null&&String(a).trim()!==''&&checkOpen(Q,a);
+  if(KIND_POLIA.includes(Q.kind)) return Array.isArray(a)&&a.length===Q.polia.length&&Q.polia.every((p,i)=>checkPole(p,a[i]));
+  if(KIND_PRIRAD.includes(Q.kind)){ const c=priradCiel(Q); return Array.isArray(a)&&a.length===c.length&&c.every((x,i)=>a[i]===x); }
+  if(KIND_PORADIE.includes(Q.kind)){ const c=Q.poradie||Q.polozky.map((_,i)=>i); return Array.isArray(a)&&a.length===c.length&&c.every((x,i)=>a[i]===x); }
+  return false;
+}
+const answered=(Q,a)=>
+   KIND_JEDNA.includes(Q.kind)?a!==undefined&&a!==null
+  :KIND_VIAC.includes(Q.kind)?Array.isArray(a)&&a.length>0
+  :KIND_PISANA.includes(Q.kind)?a!==undefined&&a!==null&&String(a).trim()!==''
+  :KIND_POLIA.includes(Q.kind)?Array.isArray(a)&&a.length===Q.polia.length&&a.every(x=>String(x??'').trim()!=='')
+  :KIND_PRIRAD.includes(Q.kind)?Array.isArray(a)&&a.length===priradCiel(Q).length&&a.every(x=>x!==null&&x!==undefined)
+  :KIND_PORADIE.includes(Q.kind)?Array.isArray(a)&&a.length===Q.polozky.length&&a.every(x=>x!==null&&x!==undefined)
+  :false;
+function ansShow(Q){
+  if(KIND_JEDNA.includes(Q.kind)) return Q.optFigs?`možnosť ${LET[Q.a]}`:`${LET[Q.a]}) ${Q.opts[Q.a]}`;
+  if(KIND_VIAC.includes(Q.kind)) return Q.opts.map((o,i)=>Q.ok[i]?LET[i]:null).filter(Boolean).join(', ');
+  if(KIND_PISANA.includes(Q.kind)) return Q.A;
+  if(Q.kind==='fill') return Q.polia.map(p=>p.A).join(', ');
+  if(Q.kind==='match') return Q.lavy.map((l,i)=>`${bezHtml(l)} → ${bezHtml(Q.pravy[Q.spoj[i]])}`).join(' · ');
+  if(Q.kind==='sort') return Q.kat.map((k,ki)=>`${bezHtml(k)}: ${Q.polozky.filter((_,i)=>Q.kam[i]===ki).map(bezHtml).join(', ')}`).join(' · ');
+  if(Q.kind==='order'){ const c=Q.poradie||Q.polozky.map((_,i)=>i); return c.map(i=>bezHtml(Q.polozky[i])).join(' → '); }
+  return '';
+}
+function kindHint(Q){
+  if(Q.kind==='mc') return 'Jedna správna odpoveď · 2 body';
+  if(Q.kind==='multi') return 'Označ <b>všetky</b> správne možnosti (môže ich byť 1 až 4) · 3 body len za úplne správnu odpoveď';
+  if(Q.kind==='pick') return 'Vyber <b>všetky</b>, ktoré sem patria · 3 body len za úplne správne';
+  if(Q.kind==='gap') return 'Doplň do medzery · 2 body';
+  if(Q.kind==='fill') return 'Doplň všetky políčka · 3 body len za úplne správne';
+  if(Q.kind==='match') return 'Ťukni vľavo a potom vpravo — priraď dvojice · 3 body';
+  if(Q.kind==='sort') return 'Zaraď každú položku do skupiny · 3 body';
+  if(Q.kind==='order') return 'Ťukaj v správnom poradí · 3 body';
+  return P.texty.otvorena;
+}
 const passHTML=(Q,open)=>Q.passage?`<details class="ukazka"${open?' open':''}><summary>📄 Ukážka – ${Q.passage.typ}: ${esc(Q.passage.title)}</summary><div class="utext">${Q.passage.html}</div></details>`:'';
 
 /* ================= DOMOV A HLAVIČKA ================= */
@@ -230,11 +282,56 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&!ov.hidden) closeL
 
 /* ================= TRÉNING (okamžitá spätná väzba) ================= */
 function startQuiz(mode,list,tid){ S={mode,list,tid,i:0,pts:0,max:list.reduce((n,q)=>n+q.pts,0),res:[],done:false}; renderQ(); window.scrollTo(0,0); }
+/* počiatočná odpoveď podľa druhu (pole pre viacpoložkové druhy, inak undefined) */
+function initA(Q){
+  if(KIND_VIAC.includes(Q.kind)) return [];
+  if(KIND_POLIA.includes(Q.kind)) return Q.polia.map(()=>'');
+  if(Q.kind==='match') return Q.lavy.map(()=>null);
+  if(Q.kind==='sort') return Q.polozky.map(()=>null);
+  if(Q.kind==='order') return [];
+  return undefined;
+}
+/* stabilné poradie zobrazenia pre „order“ (zamiešané, ale deterministické zo seedu) */
+function orderDisp(Q){ const n=Q.polozky.length; return Q.seed==null?Q.polozky.map((_,i)=>i):skolaSoSeedom((Q.seed>>>0)^0x9e3779b9,()=>shuffle(Q.polozky.map((_,i)=>i))); }
+let _aktivny=null; /* aktívna ľavá položka pri párovaní (match) */
 function answerArea(Q,cur,locked){
-  if(Q.kind==='open'){ const t=Q.ans.type, ph=Q.ph||(t==='time'?'napr. 16.50':t==='nums'?'napr. 2950 a 3049':'tvoja odpoveď');
+  if(KIND_PISANA.includes(Q.kind)){ const t=Q.ans.type, ph=Q.ph||(t==='time'?'napr. 16.50':t==='nums'?'napr. 2950 a 3049':t==='num'?'číslo':'tvoja odpoveď');
     return `<div class="open"><input id="inp" type="text" inputmode="${t==='num'||t==='time'?'decimal':'text'}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${esc(ph)}" value="${esc(cur??'')}" ${locked?'disabled':''}>${Q.ans.unit?`<span class="unit">${Q.ans.unit}</span>`:''}</div>`; }
-  const multi=Q.kind==='multi';
-  return `<div class="opts${Q.optFigs?' figs':''}">${Q.opts.map((o,i)=>{ const sel=multi?(cur||[]).includes(i):cur===i; return `<button class="opt${multi?' multi':''}${sel?' sel':''}" type="button" data-i="${i}" ${locked?'disabled':''}><span class="L">${LET[i]}</span>${Q.optFigs?o:`<span>${o}</span>`}</button>`; }).join('')}</div>`;
+  if(Q.kind==='fill'){ const a=Array.isArray(cur)?cur:[];
+    return `<div class="fill">${Q.polia.map((p,i)=>`${p.pred?`<span class="ft">${p.pred}</span>`:''}<input data-f="${i}" type="text" inputmode="${p.inputmode||'text'}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(a[i]??'')}" aria-label="políčko ${i+1}" ${locked?'disabled':''}>${p.po?`<span class="ft">${p.po}</span>`:''}`).join('')}</div>`; }
+  if(Q.kind==='match'){ const a=Array.isArray(cur)?cur:Q.lavy.map(()=>null);
+    return `<div class="match"><div class="mcol">${Q.lavy.map((l,i)=>`<button class="opt mL${_aktivny===i&&!locked?' sel':''}" type="button" data-l="${i}" ${locked?'disabled':''}><span>${l}</span>${a[i]!=null?`<span class="pair">→ ${bezHtml(Q.pravy[a[i]])}</span>`:''}</button>`).join('')}</div><div class="mcol">${Q.pravy.map((r,i)=>`<button class="opt mR" type="button" data-r="${i}" ${locked?'disabled':''}><span>${r}</span></button>`).join('')}</div></div>`; }
+  if(Q.kind==='sort'){ const a=Array.isArray(cur)?cur:Q.polozky.map(()=>null);
+    return `<div class="sortw"><div class="legend">${Q.kat.map((k,ki)=>`<span class="kat k${ki}">${k}</span>`).join('')}</div><div class="opts">${Q.polozky.map((it,i)=>`<button class="opt sItem${a[i]!=null?' k'+a[i]:''}" type="button" data-s="${i}" ${locked?'disabled':''}><span>${it}</span><span class="pair">${a[i]!=null?bezHtml(Q.kat[a[i]]):'ťukni →'}</span></button>`).join('')}</div></div>`; }
+  if(Q.kind==='order'){ const a=Array.isArray(cur)?cur:[], disp=orderDisp(Q);
+    return `<div class="orderw"><div class="chosen">${a.length?a.map((idx,pos)=>`<span class="oi">${pos+1}. ${bezHtml(Q.polozky[idx])}</span>`).join(''):'<span class="muted">Ťukaj položky v správnom poradí…</span>'}</div><div class="opts">${disp.map(i=>`<button class="opt oItem${a.includes(i)?' used':''}" type="button" data-o="${i}" ${locked||a.includes(i)?'disabled':''}><span>${Q.polozky[i]}</span></button>`).join('')}${a.length&&!locked?`<button class="btn sm ghost" type="button" data-oclear>↶ Vymazať poradie</button>`:''}</div></div>`; }
+  const viac=KIND_VIAC.includes(Q.kind);
+  return `<div class="opts${Q.optFigs?' figs':''}">${Q.opts.map((o,i)=>{ const sel=viac?(cur||[]).includes(i):cur===i; return `<button class="opt${viac?' multi':''}${sel?' sel':''}" type="button" data-i="${i}" ${locked?'disabled':''}><span class="L">${LET[i]}</span>${Q.optFigs?o:`<span>${o}</span>`}</button>`; }).join('')}</div>`;
+}
+/* interakcia odpovede pre všetky druhy; getA/setA čítajú a ukladajú odpoveď,
+   hotovo() spustí kontrolu (len mc hneď po ťuknutí), priraďovacie druhy prekreslia #ans */
+function wireAnswer(Q,getA,setA,hotovo,locked){
+  const ans=$('#ans'); if(!ans||locked) return;
+  const rew=()=>{ ans.innerHTML=answerArea(Q,getA(),false); wireAnswer(Q,getA,setA,hotovo,false); };
+  if(KIND_JEDNA.includes(Q.kind)||KIND_VIAC.includes(Q.kind)){
+    ans.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{ const i=+b.dataset.i;
+      if(KIND_JEDNA.includes(Q.kind)){ setA(i); if(hotovo) hotovo(); else ans.querySelectorAll('.opt').forEach(x=>x.classList.toggle('sel',x===b)); return; }
+      const a=(Array.isArray(getA())?getA():[]).slice(); const k=a.indexOf(i); k<0?a.push(i):a.splice(k,1); setA(a); b.classList.toggle('sel'); });
+    return; }
+  if(KIND_POLIA.includes(Q.kind)){
+    ans.querySelectorAll('input[data-f]').forEach(inp=>inp.oninput=()=>{ const a=(Array.isArray(getA())?getA():Q.polia.map(()=>'')).slice(); a[+inp.dataset.f]=inp.value; setA(a); });
+    return; }
+  if(Q.kind==='match'){
+    ans.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{ _aktivny=_aktivny===+b.dataset.l?null:+b.dataset.l; rew(); });
+    ans.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{ if(_aktivny==null) return; const a=(Array.isArray(getA())?getA():Q.lavy.map(()=>null)).slice(); a[_aktivny]=+b.dataset.r; _aktivny=null; setA(a); rew(); });
+    return; }
+  if(Q.kind==='sort'){
+    ans.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.s; const a=(Array.isArray(getA())?getA():Q.polozky.map(()=>null)).slice(); a[i]=a[i]==null?0:(a[i]+1>=Q.kat.length?null:a[i]+1); setA(a); rew(); });
+    return; }
+  if(Q.kind==='order'){
+    ans.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.o; const a=(Array.isArray(getA())?getA():[]).slice(); if(a.includes(i)) return; a.push(i); setA(a); rew(); });
+    const cl=ans.querySelector('[data-oclear]'); if(cl) cl.onclick=()=>{ setA([]); rew(); };
+    return; }
 }
 function feedbackHTML(Q,a,ok_){
   let h=`<div class="fb ${ok_?'ok':'no'} pop"><div class="v">${ok_?`✓ ${pick(PRAISE)} +${Q.pts} b`:(a===undefined||a===''||(Array.isArray(a)&&!a.length))?'○ Bez odpovede – tu je postup:':`✗ ${pick(TRY)}`}</div>`;
@@ -244,7 +341,7 @@ function feedbackHTML(Q,a,ok_){
   return h;
 }
 function renderQ(){
-  const Q=S.list[S.i], st={a:Q.kind==='multi'?[]:undefined,locked:false,t0:Date.now()};
+  const Q=S.list[S.i], st={a:initA(Q),locked:false,t0:Date.now()}; _aktivny=null;
   /* denná lekcia mieša predmety (návrat k slabým miestam) — predmet podľa úlohy */
   if(S.zmiesane&&(!P||P.id!==Q.predmet)){ P=SKOLA.predmety[Q.predmet]; nastavHlavicku(); }
   const lekcia=S.mode==='lekcia';
@@ -258,17 +355,17 @@ function renderQ(){
     <div class="navrow"><button class="btn lat" type="button" id="lat">📖 Látka</button><span class="sp"></span><button class="btn" type="button" id="chk" ${Q.kind==='mc'?'hidden':''}>Skontrolovať</button><button class="btn hot" type="button" id="next" hidden>${S.i<S.list.length-1?'Ďalej →':lekcia?'Dokončiť lekciu ✓':'Výsledky'}</button></div>
   </section>`;
   $('#quit').onclick=()=>S.spat?S.spat():renderHome(); $('#lat').onclick=()=>openLesson(Q.topic);
-  const finish=()=>{ if(st.locked) return; const a=Q.kind==='open'?$('#inp').value:st.a; if(!answered(Q,a)){ const z=$('#ans'); replay(z,'shake'); return; }
+  const citajA=()=>KIND_PISANA.includes(Q.kind)?$('#inp').value:KIND_POLIA.includes(Q.kind)?[...$('#ans').querySelectorAll('input[data-f]')].map(x=>x.value):st.a;
+  const finish=()=>{ if(st.locked) return; const a=citajA(); if(!answered(Q,a)){ const z=$('#ans'); replay(z,'shake'); return; }
     st.locked=true; const ok_=grade(Q,a), sekundy=Math.max(0,Math.round((Date.now()-st.t0)/1000));
     if(ok_) S.pts+=Q.pts; const p=zapisPokus(Q,a,ok_,sekundy,S.zdroj||'trening'); S.res.push({q:Q,a,ok:ok_,sekundy,odpoved:p.odpoved}); stat(Q.predmet+'.'+Q.topic,ok_);
-    if(Q.kind==='open'){ const inp=$('#inp'); inp.disabled=true; inp.classList.add(ok_?'right':'wrong'); }
-    else app.querySelectorAll('.opt').forEach(b=>{ const i=+b.dataset.i; b.disabled=true; const correct=Q.kind==='mc'?i===Q.a:Q.ok[i]; const chosen=Q.kind==='mc'?a===i:a.includes(i);
-      b.classList.remove('sel'); if(correct&&chosen) b.classList.add('right'); else if(chosen) b.classList.add('wrong'); else if(correct) b.classList.add(Q.kind==='multi'?'miss':'right'); else b.classList.add('dim'); });
+    if(KIND_PISANA.includes(Q.kind)){ const inp=$('#inp'); inp.disabled=true; inp.classList.add(ok_?'right':'wrong'); }
+    else if(KIND_JEDNA.includes(Q.kind)||KIND_VIAC.includes(Q.kind)) app.querySelectorAll('.opt').forEach(b=>{ const i=+b.dataset.i; b.disabled=true; const correct=KIND_JEDNA.includes(Q.kind)?i===Q.a:Q.ok[i]; const chosen=KIND_JEDNA.includes(Q.kind)?a===i:a.includes(i);
+      b.classList.remove('sel'); if(correct&&chosen) b.classList.add('right'); else if(chosen) b.classList.add('wrong'); else if(correct) b.classList.add(KIND_VIAC.includes(Q.kind)?'miss':'right'); else b.classList.add('dim'); });
+    else { $('#ans').innerHTML=answerArea(Q,a,true); $('#ans').classList.add(ok_?'right':'wrong'); }
     $('#fb').innerHTML=feedbackHTML(Q,a,ok_); $('#chk').hidden=true; const nx=$('#next'); nx.hidden=false; nx.focus({preventScroll:true});
     $('#lat').textContent='📖 Pozri si látku'; try{ $('#fb').scrollIntoView({block:'nearest',behavior:RM()?'auto':'smooth'}); }catch(e){} };
-  app.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{ if(st.locked) return; const i=+b.dataset.i;
-    if(Q.kind==='mc'){ st.a=i; finish(); return; }
-    const k=st.a.indexOf(i); k<0?st.a.push(i):st.a.splice(k,1); b.classList.toggle('sel'); });
+  wireAnswer(Q,()=>st.a,v=>{ st.a=v; },finish,false);
   $('#chk').onclick=finish; $('#next').onclick=()=>{ if(S.i<S.list.length-1){ S.i++; renderQ(); window.scrollTo(0,0); } else if(S.naKonci) S.naKonci(); else renderResults(); };
   const inp=$('#inp'); if(inp){ inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); if(!st.locked) finish(); else $('#next').click(); } }); if(matchMedia('(hover:hover)').matches) inp.focus({preventScroll:true}); }
 }
