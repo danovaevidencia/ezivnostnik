@@ -794,10 +794,39 @@ function skolaZariadenieNazov(){
   const br=/Edg\//.test(ua)?'Edge':/Firefox\//.test(ua)?'Firefox':/CriOS|Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'';
   return (os+(br?' · '+br:'')).slice(0,80);
 }
+/* kde sa povoľujú upozornenia stránky — Samsung Internet ich má inde ako Chrome */
+function skolaPushKdePovolit(){
+  const ua=navigator.userAgent, plocha=skolaNaPloche();
+  if(/SamsungBrowser/.test(ua)) return (plocha
+      ?'Otvor Samsung Internet → Menu ☰ → Nastavenia → Lokality a sťahovanie → Oznámenia a povoľ ezivnostnik.eu.'
+      :'Ťukni na ikonu vľavo od adresy (zámok) → Oznámenia → Povoliť, alebo Menu ☰ → Nastavenia → Lokality a sťahovanie → Oznámenia.')
+    +' Skontroluj aj Nastavenia telefónu → Aplikácie → Samsung Internet (aj eŠkola, ak je tam) → Upozornenia.';
+  if(/Android/.test(ua)) return (plocha
+      ?'Podrž ikonu eŠkoly na ploche → Informácie o aplikácii → Upozornenia → Povoliť.'
+      :'Ťukni na ikonu vľavo od adresy (zámok) → Povolenia → Upozornenia → Povoliť.')
+    +' Skontroluj aj Nastavenia telefónu → Aplikácie → prehliadač → Upozornenia.';
+  return 'Klikni na ikonu vľavo od adresy (zámok) → Upozornenia → Povoliť.';
+}
 const SKOLA_PUSH_PREKAZKA={
   ios:'Na iPhone a iPade chodia pripomienky len appke na ploche: v Safari ťukni na Zdieľať → Pridať na plochu, otvor eŠkolu z plochy a zapni ich tam (iOS 16.4 a novší).',
   nepodporuje:'Tento prehliadač pripomienky (upozornenia) nepodporuje.',
-  zakazane:'Upozornenia sú pre túto stránku v prehliadači zakázané — povoľ ich v nastaveniach stránky a skús znova.'};
+  get zakazane(){ return 'Upozornenia sú pre eŠkolu v prehliadači zakázané. '+skolaPushKdePovolit()+' Potom skús znova.'; }};
+/* čakanie v prehliadači: okno povolenia sa niekde neukáže (tichý režim, Samsung) a sľub
+   by visel navždy — tlačidlo by len zbledlo. Časy sú v objekte kvôli testom. */
+const SKOLA_PUSH_CAS={povolenie:60000,sw:10000,odber:30000};
+const skolaPushStrop=(pr,ms,co)=>{ let t; return Promise.race([pr,new Promise((_,zle)=>{ t=setTimeout(()=>zle(Object.assign(new Error(co),{strop:true})),ms); })]).finally(()=>clearTimeout(t)); };
+function skolaPushPovolenie(){
+  if(Notification.permission!=='default') return Promise.resolve(Notification.permission);
+  return new Promise(res=>{
+    let hotovo=false, t=null, s=null;
+    const koniec=v=>{ if(hotovo) return; hotovo=true; clearInterval(t); clearTimeout(s); res(v||Notification.permission); };
+    /* starší Safari: callback; nové: Promise; niektoré sľub nevyriešia, len zmenia permission */
+    try{ const pr=Notification.requestPermission(v=>koniec(v)); if(pr&&pr.then) pr.then(koniec,()=>koniec(Notification.permission)); }
+    catch(e){ koniec(Notification.permission); }
+    t=setInterval(()=>{ if(Notification.permission!=='default') koniec(Notification.permission); },700);
+    s=setTimeout(()=>koniec(Notification.permission==='default'?'bez_okna':Notification.permission),SKOLA_PUSH_CAS.povolenie);
+  });
+}
 /* prečo sa tu pripomienky zapnúť nedajú ('' = dajú) */
 function skolaPushPrekazka(){
   if(skolaJeIos()&&!skolaNaPloche()) return 'ios';
@@ -810,21 +839,32 @@ async function skolaPushRegistracia(){
   try{ return await navigator.serviceWorker.getRegistration()||null; }catch(e){ return null; }
 }
 async function skolaPushOdber(){ const reg=await skolaPushRegistracia(); try{ return reg?await reg.pushManager.getSubscription():null; }catch(e){ return null; } }
-/* zapnúť na tomto zariadení pre profil (uuid) alebo rodiča (null) */
-async function skolaPushZapni(profil){
+/* zapnúť na tomto zariadení pre profil (uuid) alebo rodiča (null); priebeh(text) = čo sa práve deje */
+async function skolaPushZapni(profil,priebeh){
+  const krok=t=>{ try{ if(priebeh) priebeh(t); }catch(_){} };
   const pr=skolaPushPrekazka(); if(pr) return {chyba:SKOLA_PUSH_PREKAZKA[pr]};
   if(!SKOLA.sb||!U.sesia||navigator.onLine===false) return {chyba:'Treba internet — skús to, keď bude pripojenie.'};
-  let pov; try{ pov=await Notification.requestPermission(); }catch(e){ pov='default'; }
-  if(pov!=='granted') return {chyba:pov==='denied'?SKOLA_PUSH_PREKAZKA.zakazane:'Bez povolenia upozornení pripomienky nepôjdu — skús znova a povoľ ich.'};
-  const reg=await skolaPushRegistracia();
+  if(Notification.permission==='default') krok('Prehliadač sa pýta na povolenie upozornení — ťukni na Povoliť.');
+  const pov=await skolaPushPovolenie();
+  if(pov==='bez_okna') return {chyba:'Okno s povolením upozornení sa neukázalo. '+skolaPushKdePovolit()+' Potom skús znova.'};
+  if(pov!=='granted') return {chyba:pov==='denied'?SKOLA_PUSH_PREKAZKA.zakazane:'Bez povolenia upozornení pripomienky nepôjdu — skús znova a ťukni na Povoliť.'};
+  krok('Zapínam pripomienku…');
+  let reg=await skolaPushRegistracia();
+  try{ if(!reg||!reg.active) reg=await skolaPushStrop(navigator.serviceWorker.ready,SKOLA_PUSH_CAS.sw,'service worker nie je pripravený'); }
+  catch(e){ reg=null; }
   if(!reg) return {chyba:'Appka sa ešte neuložila do zariadenia — obnov stránku a skús znova.'};
   let sub;
   try{
-    sub=await reg.pushManager.getSubscription();
+    sub=await skolaPushStrop(reg.pushManager.getSubscription(),SKOLA_PUSH_CAS.odber,'prehliadač neodpovedal');
     const k=sub&&sub.options&&sub.options.applicationServerKey;
     if(sub&&k&&skolaB64u(k)!==SKOLA_VAPID){ await sub.unsubscribe(); sub=null; }
-    if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:skolaZB64u(SKOLA_VAPID)});
-  }catch(e){ console.error('škola: push odber',e); return {chyba:'Prehliadač pripomienky nezapol ('+(e&&e.message||e)+').'}; }
+    if(!sub) sub=await skolaPushStrop(reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:skolaZB64u(SKOLA_VAPID)}),SKOLA_PUSH_CAS.odber,'prehliadač neodpovedal');
+  }catch(e){
+    console.error('škola: push odber',e);
+    const sams=/SamsungBrowser/.test(navigator.userAgent);
+    return {chyba:'Prehliadač pripomienku nezapol ('+(e&&e.message||e)+').'+(e&&e.strop?' Skús to ešte raz'+(sams?'; ak to nepôjde, otvor eŠkolu v Chrome a zapni ju tam.':'.'):'')};
+  }
+  krok('Ukladám…');
   return skolaPushUlozOdber(sub,profil);
 }
 async function skolaPushUlozOdber(sub,profil){
@@ -881,10 +921,10 @@ function skolaPushKartaZapoj(p){
   const k=$('#pushKarta'); if(!k) return;
   const z=$('#pushZapni'), hl=$('#pushHl');
   if(z) z.onclick=async()=>{
-    z.disabled=true; hl.textContent='';
-    const r=await skolaPushZapni(p.id);
+    z.disabled=true; hl.className='hlaska info'; hl.textContent='Zapínam…';
+    const r=await skolaPushZapni(p.id,t=>{ hl.className='hlaska info'; hl.textContent=t; });
     if(r.ok) k.innerHTML=`<div class="ctitle"><span class="badge">🔔</span><h3>Pripomienka je zapnutá ✓</h3></div><p class="muted small">Čas pripomienky môže zmeniť rodič v Nastaveniach.</p>`;
-    else { hl.textContent=r.chyba; z.disabled=false; }
+    else { hl.className='hlaska'; hl.textContent=r.chyba; z.disabled=false; z.textContent='🔔 Skúsiť znova'; }
   };
   $('#pushNie').onclick=()=>{ skolaLsUloz('skola_push',{...(skolaLsCitaj('skola_push')||{}),skryte:p.id,ucet:U.uid}); k.remove(); };
 }
@@ -938,7 +978,9 @@ async function skolaPushZariadenie(prof){
   if($('#pushZar')!==box) return;
   const kp=kto?prof.find(p=>p.id===kto):null;
   const meno=kto===null?'rodič (večerný prehľad)':kto?(kp?avatar(kp.avatar)+' '+esc(kp.meno):'iný profil'):'';
+  const pov={granted:'povolené',denied:'zakázané',default:'zatiaľ nepovolené'}[Notification.permission]||Notification.permission;
   box.innerHTML=`<p class="small">${kto===undefined?'Pripomienky sem nechodia.':`Pripomienky tu dostáva: <b>${meno}</b>`}</p>
+    <p class="muted small">Upozornenia v prehliadači: ${pov}</p>
     ${pr?`<p class="muted small">${SKOLA_PUSH_PREKAZKA[pr]}</p>`:''}
     <p class="small muted">${kto===undefined?'Zapnúť pre:':'Prepnúť na:'}</p>
     <div class="row">${kto!==null?`<button class="btn sm${kto===undefined?'':' ghost'}" type="button" data-push="">🔑 Rodič (ja)</button>`:''}${prof.filter(p=>p.id!==kto).map(p=>`<button class="btn sm ghost" type="button" data-push="${p.id}">${avatar(p.avatar)} ${esc(p.meno)}</button>`).join('')}</div>
@@ -947,7 +989,8 @@ async function skolaPushZariadenie(prof){
     <p class="hlaska" id="pushHl" role="status"></p>`;
   const hl=$('#pushHl'), ok=t=>{ hl.classList.add('ok'); hl.textContent=t; }, zle=t=>{ hl.classList.remove('ok'); hl.textContent=t; };
   box.querySelectorAll('[data-push]').forEach(b=>b.onclick=async()=>{
-    b.disabled=true; const r=await skolaPushZapni(b.dataset.push||null);
+    b.disabled=true; hl.className='hlaska info'; hl.textContent='Zapínam…';
+    const r=await skolaPushZapni(b.dataset.push||null,t=>{ hl.className='hlaska info'; hl.textContent=t; });
     if(r.chyba){ zle(r.chyba); b.disabled=false; return; }
     await skolaPushZariadenie(prof); const h=$('#pushHl'); if(h){ h.classList.add('ok'); h.textContent='Zapnuté ✓ — skúšobnou si to over.'; }
   });
