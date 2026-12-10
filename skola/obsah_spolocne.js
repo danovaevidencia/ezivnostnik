@@ -277,10 +277,10 @@ function renderQ(){
   const Q=S.list[S.i], st={a:Q.kind==='multi'?[]:undefined,locked:false,t0:Date.now()};
   /* denná lekcia mieša predmety (návrat k slabým miestam) — predmet podľa úlohy */
   if(S.zmiesane&&(!P||P.id!==Q.predmet)){ P=SKOLA.predmety[Q.predmet]; nastavHlavicku(); }
-  const lekcia=S.mode==='lekcia';
+  const lekcia=S.mode==='lekcia', uz=S.uz||0;   /* uz = úlohy lekcie hotové skôr (pokračovanie) */
   app.innerHTML=`<section class="card q pop">
-    <div class="qtop"><span class="tag">${topicTag(Q.topic)}</span>${lekcia?'':`<span class="tag hot">${Q.pts} b</span>`}${Q.opakovanie?'<span class="tag g">↺ Návrat k slabému miestu</span>':''}<span class="sp"></span><span class="count">${lekcia?'úloha ':''}${S.i+1} / ${S.list.length}${lekcia?'':` · ★ ${S.pts}`}</span><button class="x" type="button" id="quit" aria-label="${lekcia?'Prerušiť lekciu':'Ukončiť'}">✕</button></div>
-    <div class="bar"><i style="width:${S.i/S.list.length*100}%"></i></div>
+    <div class="qtop"><span class="tag">${topicTag(Q.topic)}</span>${lekcia?'':`<span class="tag hot">${Q.pts} b</span>`}${Q.opakovanie?'<span class="tag g">↺ Návrat k slabému miestu</span>':''}<span class="sp"></span><span class="count">${lekcia?'úloha ':''}${uz+S.i+1} / ${uz+S.list.length}${lekcia?'':` · ★ ${S.pts}`}</span><button class="x" type="button" id="quit" aria-label="${lekcia?'Prerušiť lekciu':'Ukončiť'}">✕</button></div>
+    <div class="bar"><i style="width:${(uz+S.i)/(uz+S.list.length)*100}%"></i></div>
     ${passHTML(Q,true)}<div class="qtext">${Q.q}</div>${Q.fig?`<div class="fig">${Q.fig}</div>`:''}
     <div class="kind">${kindHint(Q)}</div>
     <div id="ans">${answerArea(Q,st.a,false)}</div>
@@ -299,7 +299,7 @@ function renderQ(){
   app.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{ if(st.locked) return; const i=+b.dataset.i;
     if(Q.kind==='mc'){ st.a=i; finish(); return; }
     const k=st.a.indexOf(i); k<0?st.a.push(i):st.a.splice(k,1); b.classList.toggle('sel'); });
-  $('#chk').onclick=finish; $('#next').onclick=()=>{ if(S.i<S.list.length-1){ S.i++; renderQ(); window.scrollTo(0,0); } else if(S.naKonci) S.naKonci(); else renderResults(); };
+  $('#chk').onclick=finish; $('#next').onclick=()=>{ if(!st.locked) return; /* ďalej až po odpovedi */ if(S.i<S.list.length-1){ S.i++; renderQ(); window.scrollTo(0,0); } else if(S.naKonci) S.naKonci(); else renderResults(); };
   const inp=$('#inp'); if(inp){ inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); if(!st.locked) finish(); else $('#next').click(); } }); if(matchMedia('(hover:hover)').matches) inp.focus({preventScroll:true}); }
 }
 document.addEventListener('keydown',e=>{ if(e.key!=='Enter'||!ov.hidden||!S||S.mode==='exam') return; const nx=$('#next'); if(nx&&!nx.hidden&&document.activeElement!==nx&&document.activeElement?.id!=='inp'){ e.preventDefault(); nx.click(); } });

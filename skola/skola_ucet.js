@@ -192,9 +192,9 @@ function skolaSyncNaPozadi(ms){
     if(!SKOLA.sb||!U.sesia||navigator.onLine===false) return;
     const pred=skolaFronta().odmietnute.length+skolaFronta().hlasenia.length;
     const v=await skolaSynchronizuj({ucet:U.uid});
-    if(v.dokoncene.length||v.prijimacky.length) for(const x of [...v.dokoncene,...v.prijimacky]) delete U.data[x.profil];
+    if(v.dokoncene.length||v.nedokoncene.length||v.prijimacky.length) for(const x of [...v.dokoncene,...v.nedokoncene,...v.prijimacky]) delete U.data[x.profil];
     const po=skolaFronta().odmietnute.length+skolaFronta().hlasenia.length;
-    if((po!==pred||v.dokoncene.length)&&!S&&ov.hidden&&!U.obr) renderDomov();
+    if((po!==pred||v.dokoncene.length||v.nedokoncene.length)&&!S&&ov.hidden&&!U.obr) renderDomov();
     else skolaStavFrontyObnov();
   },ms||0);
 }
@@ -440,9 +440,12 @@ async function skolaProfilNacitaj(pid){
   }
   const casy={mat:[],sjl:[],pokusy:[]};
   if(SKOLA.sb&&!skolaBezSiete()){
-    const q=await SKOLA.sb.from('skola_pokusy').select('predmet,sekundy,kedy').eq('profil_id',pid).order('kedy',{ascending:false}).limit(300);
+    const q=await SKOLA.sb.from('skola_pokusy').select('predmet,sekundy,kedy,lekcia_id,kluc').eq('profil_id',pid).order('kedy',{ascending:false}).limit(300);
     if(q.error) console.error('škola: časy pokusov',q.error);
-    else { casy.pokusy=q.data.map(x=>({p:x.predmet,s:x.sekundy,k:x.kedy})); for(const x of q.data) if(casy[x.predmet]) casy[x.predmet].push(x.sekundy); }
+    else {
+      casy.pokusy=q.data.map(x=>({p:x.predmet,s:x.sekundy,k:x.kedy})); for(const x of q.data) if(casy[x.predmet]) casy[x.predmet].push(x.sekundy);
+      const roz=skolaRozrobena(r.data); if(roz) casy.roz={id:roz.id,kluce:q.data.filter(x=>x.lekcia_id===roz.id).map(x=>x.kluc)};
+    }
   }
   U.data[pid]={prehlad:r.data,casy,kedy:new Date().toISOString()};
   skolaLsUloz('skola_kopia_'+pid,U.data[pid]);
@@ -469,22 +472,26 @@ async function skolaDomovDietata(){
   const ph=d.prehlad, dnes=d.offline?skolaDnes():ph.dnes;
   /* deň lekcie: dnešná prvá; navyše dorobiť zmeškaný deň alebo ísť dopredu (jadro, admin_112) */
   const lok=skolaLokalne(pid);
-  const roz=lok.otvorena?{...lok.otvorena.zacni,datum:lok.otvorena.datum}:skolaRozrobena(ph);
+  const roz=lok.otvorena?{...lok.otvorena.zacni,datum:lok.otvorena.datum,klient:lok.otvorena.klient}:skolaRozrobena(ph);
   const hotDnes=(ph.lekcie||[]).find(l=>l.datum===dnes&&l.stav==='hotova')||(lok.hotove.includes(dnes)?{datum:dnes}:null);
   const zmeskane=skolaZmeskaneDni(ph,dnes,lok.hotove);
-  const infoHtml=(info,nadpis,tlacidlo)=>{
+  const infoHtml=(info,nadpis,tlacidlo,pozn)=>{
     const c=skolaCelok(info.celok), predm=SKOLA_PREDMETY.find(x=>x.id===info.predmet);
     const odhad=Math.max(5,Math.round(info.n*(info.predmet==='mat'?75:60)/60));
     return `<div class="dnes"><div><div class="eyebrow">${nadpis}</div><h2>${predm?predm.ikona+' '+predm.nazov:''}</h2>
       <p><b>${c?esc(c.nazov):SKOLA_DRUH_NAZOV[info.druh]||''}</b>${c?` · lekcia ${info.poradie} z ${c.lekcii}`:''}</p>
-      <p class="muted small">${SKOLA_DRUH_NAZOV[info.druh]||''} · ${info.n} úloh · ~${odhad} min</p>
+      <p class="muted small">${SKOLA_DRUH_NAZOV[info.druh]||''} · ${info.n} úloh · ~${odhad} min</p>${pozn||''}
       <button class="btn hot" type="button" id="zacni">${tlacidlo}</button></div><div class="sovicka">${sova('happy','mascot')}</div></div>`;
   };
   let tile, navyse='';
   if(roz){
     /* rozrobená lekcia ide prvá, nech je za ktorýkoľvek deň — inak by ďalšia dostala ten istý obsah */
     const kam=roz.datum===dnes?'Dnešná lekcia':roz.datum<dnes?'Dorobiť za '+skolaDenKratko(roz.datum):'Dopredu na '+skolaDenKratko(roz.datum);
-    tile=infoHtml({predmet:roz.predmet,celok:roz.celok,poradie:roz.poradie,druh:roz.druh,n:(roz.plan&&roz.plan.ulohy||[]).length},kam+' · rozrobená','Pokračovať ▶');
+    const ul=(roz.plan&&roz.plan.ulohy)||[], kl=[...(d.casy&&d.casy.roz&&roz.id&&d.casy.roz.id===roz.id?d.casy.roz.kluce:[]),
+      ...skolaFronta().pokusy.filter(z=>(roz.id&&z.lekcia_id===roz.id)||(roz.klient&&z.lekcia_klient===roz.klient)).map(z=>z.kluc)];
+    const hot=ul.length-skolaChybajuceUlohy(ul,kl).length;
+    tile=infoHtml({predmet:roz.predmet,celok:roz.celok,poradie:roz.poradie,druh:roz.druh,n:ul.length},kam+' · nedokončená','Dokončiť ▶',
+      `<p class="small nedokoncena">Hotové ${hot} z ${ul.length} úloh — započíta sa, keď dokončíš všetky.</p>`);
   } else if(!hotDnes){
     tile=infoHtml(skolaNahladDna(pid,dnes,d,dnes),'Dnešná lekcia','Začať ▶')
       +(zmeskane.length?`<p class="muted small zmeskane">Zmeškané: <b>${zmeskane.slice(0,3).map(skolaDenKratko).join(', ')}</b>${zmeskane.length>3?` a ${zmeskane.length-3} ${pl(zmeskane.length-3,'ďalší','ďalšie','ďalších')}`:''} — po dnešnej lekcii ${zmeskane.length>1?'ich':'ho'} môžeš dorobiť.</p>`:'');
@@ -514,10 +521,11 @@ async function skolaDomovDietata(){
   const odz=(ph.odznaky||[]).slice(-4).reverse();
   const sobota=skolaDenTyzdna(dnes)===6;
   const prij=sobota?((ph.prijimacky||[]).length&&ph.prijimacky[ph.prijimacky.length-1].predmet==='mat'?'sjl':'mat'):null;
+  const pushKarta=d.offline?'':skolaPushKartaDietata(p);
   app.innerHTML=`<section class="card pop ahoj"><span class="av">${avatar(p.avatar)}</span><div><h2>Ahoj, ${esc(p.meno)}!</h2><p class="muted small">${d.offline?'Bez internetu — odpovede sa uložia a odošlú neskôr.':skolaPozdrav(ph)}</p>${skolaSviatok(dnes)?`<p class="small sviatok">${skolaSviatok(dnes)}</p>`:''}</div></section>
   <section class="card">${tile}</section>
   ${navyse}
-  ${skolaPushKartaDietata(p)}
+  ${pushKarta}
   ${prij?`<section class="card"><div class="ctitle"><span class="badge">⏱️</span><h3>Sobotná cvičná prijímačka</h3></div><p class="muted small">Voliteľná — nie je to dnešná lekcia. ${prij==='mat'?'Matematika 20 úloh, 60 min':'Slovenčina 35 úloh, 60 min'}, body sa rátajú raz za týždeň.</p><div class="row"><button class="btn ghost" type="button" id="prijimacka" data-p="${prij}">Spustiť (${prij==='mat'?'matematika':'slovenčina'})</button></div></section>`:''}
   <section class="card"><div class="ctitle"><span class="badge">📅</span><h3>Tento týždeň ${dniHotove.size} / 6</h3></div><div class="tyzden">${tyzden}</div>
     ${ph.seria?`<p class="small">🔥 Séria: <b>${ph.seria}</b> ${pl(ph.seria,'týždeň','týždne','týždňov')} so splneným cieľom</p>`:''}</section>
@@ -528,7 +536,7 @@ async function skolaDomovDietata(){
   <details class="card"><summary>Voľný tréning, látka a prijímačky</summary><p class="muted small">Bez bodov za lekciu — odpovede sa ale rátajú do slabých miest.</p>
     <div class="predmety">${SKOLA_PREDMETY.map(x=>`<a class="predmet" href="#${x.id}" data-p="${x.id}"><span class="ic">${x.ikona}</span><b>${x.nazov}</b><small>${x.popis}</small></a>`).join('')}</div></details>
   ${skolaStavFrontyHtml()}
-  ${skolaDomovPata()}`;
+  ${skolaDomovPata(!pushKarta&&!d.offline&&!U.offline&&!skolaPushZapnuteMu(p))}`;
   const z=$('#zacni'); if(z) z.onclick=()=>skolaLekciaZacni();
   app.querySelectorAll('[data-navyse]').forEach(b=>b.onclick=()=>skolaLekciaZacni(b.dataset.navyse));
   skolaPushKartaZapoj(p);
@@ -548,13 +556,19 @@ function skolaNahladDna(pid,dnes,d,datum){
   const pl_=skolaPlanDna({profil:pid,dnes,datum,prehlad:d.prehlad,casy:d.casy,gen});
   return {predmet:pl_.predmet,celok:pl_.celok,poradie:pl_.poradie,druh:pl_.druh,n:gen.length?pl_.plan.ulohy.length:skolaPocetUloh(pl_.predmet,d.casy)};
 }
-function skolaDomovPata(){
+/* push: tlačidlo, keď karta pripomienky na domove nie je (odmietnutá, zdieľané zariadenie) */
+function skolaDomovPata(push){
   const zdiel=U.zar&&U.zar.rezim==='zdielane';
-  return `<div class="row pata-uctu">${zdiel?`<button class="btn ghost sm" type="button" id="inyProfil">👤 Iný profil</button>`:''}<button class="btn ghost sm" type="button" id="naRodic">🔑 Rodič</button></div>`;
+  return `<div class="row pata-uctu">${push?`<button class="btn ghost sm" type="button" id="pushUkaz">🔔 Pripomienka</button>`:''}${zdiel?`<button class="btn ghost sm" type="button" id="inyProfil">👤 Iný profil</button>`:''}<button class="btn ghost sm" type="button" id="naRodic">🔑 Rodič</button></div>`;
 }
 function skolaDomovPataZapoj(){
   const r=$('#naRodic'); if(r) r.onclick=()=>skolaNaRodica();
   const i=$('#inyProfil'); if(i) i.onclick=()=>{ U.profil=null; renderDomov(); };
+  const pu=$('#pushUkaz'); if(pu) pu.onclick=()=>{
+    const pid=U.profil&&U.profil.id; if(!pid) return;
+    const ls=skolaLsCitaj('skola_push'); if(ls&&ls.skryte===pid) skolaLsUloz('skola_push',{...ls,skryte:null});
+    U.pushUkaz=pid; U.pushPosun=true; renderDomov();
+  };
 }
 function skolaMapaCelkov(ph,klik){
   const stav={}; for(const c of ph.celky||[]) stav[c.celok]=c;
@@ -601,53 +615,82 @@ async function skolaLekciaZacni(smer){
     else if(r.data.stav==='hotova'){ delete U.data[pid]; renderDomov(); return; }   /* deň medzitým dokončilo iné zariadenie */
     else { const x=r.data; L={id:x.id,predmet:x.predmet,celok:x.celok,poradie:x.poradie,druh:x.druh,plan:x.plan,datum:x.datum||datum}; }
   }
-  /* koľko úloh je už zodpovedaných (aj na inom zariadení) — pokračuje sa ďalšou */
-  let hotovo=0;
-  if(L.id&&SKOLA.sb&&!d.offline&&!skolaBezSiete()){ const q=await SKOLA.sb.from('skola_pokusy').select('uid').eq('lekcia_id',L.id); if(!q.error) hotovo=q.data.length; }
-  hotovo+=skolaFronta().pokusy.filter(z=>(L.id&&z.lekcia_id===L.id)||(L.klient&&z.lekcia_klient===L.klient)).length;
+  /* ktoré úlohy plánu už majú odpoveď (aj z iného zariadenia) — ponúknu sa len chýbajúce.
+     Páruje sa podľa kľúča v poradí plánu, nie podľa počtu: úloha preskočená
+     (pred 2026.12.10-AI išlo „Ďalej“ aj bez odpovede) sa tak ponúkne znova. */
+  const kluce=[];
+  if(L.id&&SKOLA.sb&&!d.offline&&!skolaBezSiete()){ const q=await SKOLA.sb.from('skola_pokusy').select('kluc').eq('lekcia_id',L.id); if(!q.error) for(const x of q.data) kluce.push(x.kluc); }
+  for(const z of skolaFronta().pokusy) if((L.id&&z.lekcia_id===L.id)||(L.klient&&z.lekcia_klient===L.klient)) kluce.push(z.kluc);
   const ulohy=(L.plan&&L.plan.ulohy)||[];
-  const list=ulohy.map(u=>{
+  const chyba=skolaChybajuceUlohy(ulohy,kluce);
+  if(!chyba.length){ skolaLekciaKoniec(L,[]); return; }
+  const list=chyba.map(k=>{ const u=ulohy[k];
     let g=skolaGen(u.kluc);
     if(!g){ const tema=u.kluc.split('.').slice(0,2).join('.'); g=[...SKOLA.gen.values()].find(x=>x.predmet+'.'+x.t===tema)||[...SKOLA.gen.values()][0]; }
     return {...makeQ(g,undefined,u.seed),opakovanie:!!u.opakovanie,ukazka:!!u.ukazka};
   });
-  const i=Math.min(hotovo,list.length);
-  if(i>=list.length){ skolaLekciaKoniec(L,[]); return; }
+  const uz=ulohy.length-chyba.length;
   const spusti=()=>{
-    S={mode:'lekcia',list,i,pts:0,max:list.reduce((n,q)=>n+q.pts,0),res:[],done:false,zdroj:'lekcia',zmiesane:true,lekcia:L,
-      spat:()=>{ S=null; P=null; renderDomov(); },
+    S={mode:'lekcia',list,i:0,uz,pts:0,max:list.reduce((n,q)=>n+q.pts,0),res:[],done:false,zdroj:'lekcia',zmiesane:true,lekcia:L,
+      spat:()=>skolaLekciaOdist(S.uz+S.list.length,S.uz+S.res.length,()=>{ S=null; P=null; renderDomov(); }),
       naKonci:()=>{ const res=S.res; skolaLekciaKoniec(L,res); }};
     renderQ(); window.scrollTo(0,0);
   };
-  if(L.plan&&L.plan.latka&&i===0){
+  if(L.plan&&L.plan.latka&&uz===0){
     const [pr,tid]=L.plan.latka.split('.');
     P=SKOLA.predmety[pr]; nastavHlavicku();
     if(P&&P.L[tid]){
-      app.innerHTML=`<section class="card pop"><div class="qtop"><span class="tag hot">Objav · najprv látka</span><span class="sp"></span><button class="x" type="button" id="home" aria-label="Domov">✕</button></div>${lessonHTML(tid)}
+      app.innerHTML=`<section class="card pop"><div class="qtop"><span class="tag hot">Objav · najprv látka, potom ${ulohy.length} ${pl(ulohy.length,'úloha','úlohy','úloh')}</span><span class="sp"></span><button class="x" type="button" id="home" aria-label="Domov">✕</button></div>${lessonHTML(tid)}
         <div class="row"><button class="btn hot" type="button" id="naUlohy">Začať úlohy ▶</button></div></section>`;
       wireLesson(app,tid); const tb=app.querySelector('[data-train]'); if(tb) tb.remove();
-      $('#naUlohy').onclick=spusti; $('#home').onclick=()=>{ P=null; renderDomov(); };
+      $('#naUlohy').onclick=spusti; $('#home').onclick=()=>skolaLekciaOdist(ulohy.length,0,()=>{ P=null; renderDomov(); });
       window.scrollTo(0,0); return;
     }
   }
   spusti();
+}
+/* odchod z nedokončenej lekcie (✕): deti ju často zatvorili v domnienke, že je hotová —
+   povedať, koľko ešte chýba. Okno je nad úlohou (ov), takže rozrobená úloha ostane, ako bola. */
+function skolaLekciaOdist(spolu,hotovo,odist){
+  const zost=spolu-hotovo;
+  if(zost<=0){ odist(); return; }
+  ovReturn=document.activeElement; ov.hidden=false; document.body.style.overflow='hidden';
+  ov.innerHTML=`<div class="wrap"><section class="card pop" id="odist" role="dialog" aria-modal="true" aria-labelledby="odH"><div class="res-top">${sova('oops','mascot')}<div>
+    <h2 id="odH">Lekcia ešte nie je hotová</h2>
+    <p>Hotové <b>${hotovo} z ${spolu}</b> úloh — ${zost===1?'ostáva ešte <b>1 úloha</b>':`ostávajú ešte <b>${zost} ${pl(zost,'úloha','úlohy','úloh')}</b>`}.</p>
+    <p class="muted small">Započíta sa, až keď urobíš všetky úlohy. Ak odídeš, dokončíš ju neskôr tlačidlom <b>Dokončiť</b> na domove.</p></div></div>
+    <div class="row"><button class="btn hot" type="button" id="odDalej">▶ Pokračovať v lekcii</button><button class="btn ghost sm" type="button" id="odPrec">Odísť, dokončím neskôr</button></div></section></div>`;
+  $('#odDalej').onclick=closeLesson;
+  $('#odPrec').onclick=()=>{ closeLesson(); odist(); };
+  ov.scrollTop=0; $('#odDalej').focus();
 }
 async function skolaLekciaKoniec(L,res){
   const p=U.profil, pid=p.id;
   if(S) S.done=true;
   skolaLekciaDoFronty(L.klient?{klient:L.klient,profil:pid,datum:L.datum,dokoncit:true}:{id:L.id,profil:pid,datum:L.datum,dokoncit:true});
   P=null; nastavHlavicku();
-  const spr=res.filter(r=>r.ok).length, dnes=skolaDnes();
+  const spr=res.filter(r=>r.ok).length, dnes=skolaDnes(), online=!!(SKOLA.sb&&U.sesia&&navigator.onLine!==false);
   const nadpis=L.datum<dnes?'Dorobené za '+skolaDenKratko(L.datum)+'!':L.datum>dnes?'Hotovo vopred na '+skolaDenKratko(L.datum)+'!':'Lekcia hotová!';
-  app.innerHTML=`<section class="card pop" id="suhrn"><div class="res-top">${sova(!res.length||spr/res.length>=.6?'happy':'oops','mascot')}<div><h2>${nadpis}</h2>
+  /* „hotová“ sa ukáže, až keď to potvrdí server — inak by dieťa odišlo s pocitom, že je hotovo */
+  app.innerHTML=`<section class="card pop" id="suhrn"><div class="res-top">${sova(!res.length||spr/res.length>=.6?'happy':'oops','mascot')}<div><h2 id="suhrnH">${online?'Ukladám lekciu…':nadpis}</h2>
     ${res.length?`<div class="big">${spr} / ${res.length}</div><div class="muted">správne</div>`:''}</div></div><div id="rozpis"><p class="muted">Zapisujem body…</p></div>
-    <div class="row"><button class="btn" type="button" id="dom">Domov</button></div></section>`;
+    <div class="row" id="suhrnTl"><button class="btn" type="button" id="dom">Domov</button></div></section>`;
   $('#dom').onclick=()=>{ S=null; renderDomov(); };
   let v=null;
-  if(SKOLA.sb&&U.sesia&&navigator.onLine!==false) v=await skolaSynchronizuj({ucet:U.uid});
-  const hot=v&&v.dokoncene.find(x=>(L.id&&x.id===L.id)||(L.klient&&x.klient===L.klient));
+  if(online) v=await skolaSynchronizuj({ucet:U.uid});
+  const ja=x=>(L.id&&x.id===L.id)||(L.klient&&x.klient===L.klient);
+  const hot=v&&v.dokoncene.find(ja), ned=v&&v.nedokoncene.find(ja);
   delete U.data[pid];
-  const box=$('#rozpis'); if(!box) return;
+  const box=$('#rozpis'), h=$('#suhrnH'); if(!box) return;
+  if(ned){
+    const m=/(\d+) z (\d+)/.exec(ned.chyba||''), chyb=m?(+m[2])-(+m[1]):0;
+    h.textContent='Ešte to nie je celé';
+    box.innerHTML=`<p>${m?`Hotové sú <b>${m[1]} z ${m[2]}</b> úloh — ${chyb===1?'chýba ešte <b>1 úloha</b>':`chýbajú ešte <b>${chyb} ${pl(chyb,'úloha','úlohy','úloh')}</b>`}.`:'Niektoré úlohy ešte chýbajú.'} Lekcia sa započíta, keď budú hotové všetky.</p>`;
+    $('#suhrnTl').insertAdjacentHTML('afterbegin',`<button class="btn hot" type="button" id="doroben">▶ Dokončiť lekciu</button>`);
+    $('#doroben').onclick=()=>{ S=null; skolaLekciaZacni(); };
+    return;
+  }
+  h.textContent=nadpis;
   if(!hot){ box.innerHTML=`<p>Lekcia je uložená v zariadení. <b>Body pripíšeme, keď bude internet.</b></p>`; return; }
   box.innerHTML=skolaRozpisHtml(hot.rozpis);
   if((hot.rozpis.odznaky||[]).length||hot.rozpis.pct>=90) confetti();
@@ -907,18 +950,21 @@ async function skolaPushSkuska(){
   }catch(e){ return {chyba:'Server neodpovedá — skús o chvíľu.'}; }
 }
 /* karta na domove dieťaťa: len na zariadení, ktoré mu patrí, kým pripomienku nezapne alebo neodmietne */
+function skolaPushZapnuteMu(p){ const ls=skolaLsCitaj('skola_push')||{}; return ls.ucet===U.uid&&ls.pre===p.id; }
 function skolaPushKartaDietata(p){
-  if(!U.zar||U.zar.profil!==p.id||U.offline) return '';
+  if(U.offline||skolaPushZapnuteMu(p)) return '';
   const pr=skolaPushPrekazka(), ls=skolaLsCitaj('skola_push')||{};
-  if(pr==='nepodporuje'||(ls.ucet===U.uid&&(ls.pre===p.id||ls.skryte===p.id))) return '';
+  /* sama sa ukáže len na zariadení dieťaťa; inak (aj po „Nie, ďakujem“) cez 🔔 Pripomienka v päte */
+  if(U.pushUkaz!==p.id&&(!U.zar||U.zar.profil!==p.id||pr==='nepodporuje'||(ls.ucet===U.uid&&ls.skryte===p.id))) return '';
   return `<section class="card" id="pushKarta"><div class="ctitle"><span class="badge">🔔</span><h3>Pripomienka lekcie</h3></div>
     <p class="small">Pripomeniem ti o <b>${skolaCas(p.cas_pripomienky)||'17:00'}</b>, ak ešte nebudeš mať dnešnú lekciu hotovú.</p>
     ${pr?`<p class="muted small">${SKOLA_PUSH_PREKAZKA[pr]}</p>`:''}
-    <div class="row">${pr==='ios'?'':`<button class="btn" type="button" id="pushZapni">🔔 Zapnúť pripomienku</button>`}<button class="btn ghost sm" type="button" id="pushNie">Nie, ďakujem</button></div>
+    <div class="row">${pr==='ios'||pr==='nepodporuje'?'':`<button class="btn" type="button" id="pushZapni">🔔 Zapnúť pripomienku</button>`}<button class="btn ghost sm" type="button" id="pushNie">Nie, ďakujem</button></div>
     <p class="hlaska" id="pushHl" role="status"></p></section>`;
 }
 function skolaPushKartaZapoj(p){
   const k=$('#pushKarta'); if(!k) return;
+  if(U.pushPosun){ U.pushPosun=false; setTimeout(()=>{ try{ k.scrollIntoView({block:'center',behavior:RM()?'auto':'smooth'}); }catch(e){} },0); }
   const z=$('#pushZapni'), hl=$('#pushHl');
   if(z) z.onclick=async()=>{
     z.disabled=true; hl.className='hlaska info'; hl.textContent='Zapínam…';
@@ -926,7 +972,8 @@ function skolaPushKartaZapoj(p){
     if(r.ok) k.innerHTML=`<div class="ctitle"><span class="badge">🔔</span><h3>Pripomienka je zapnutá ✓</h3></div><p class="muted small">Čas pripomienky môže zmeniť rodič v Nastaveniach.</p>`;
     else { hl.className='hlaska'; hl.textContent=r.chyba; z.disabled=false; z.textContent='🔔 Skúsiť znova'; }
   };
-  $('#pushNie').onclick=()=>{ skolaLsUloz('skola_push',{...(skolaLsCitaj('skola_push')||{}),skryte:p.id,ucet:U.uid}); k.remove(); };
+  $('#pushNie').onclick=()=>{ skolaLsUloz('skola_push',{...(skolaLsCitaj('skola_push')||{}),skryte:p.id,ucet:U.uid}); U.pushUkaz=null; k.remove();
+    const pata=app.querySelector('.pata-uctu'); if(pata&&!$('#pushUkaz')){ pata.outerHTML=skolaDomovPata(true); skolaDomovPataZapoj(); } };
 }
 /* nastavenia rodiča: časy a komu idú pripomienky z tohto zariadenia */
 function skolaPushNastaveniaHtml(prof){

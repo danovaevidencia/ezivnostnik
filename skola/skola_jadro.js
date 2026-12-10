@@ -187,6 +187,12 @@ function skolaCelokTemy(c){ return c?c.temy.map(t=>c.predmet+'.'+t):[]; }
    deň je voľný a server ho pri dorábaní naplánuje nanovo. */
 const SKOLA_OKNO={spat:14,dopredu:7};
 function skolaOkno(prehlad){ return (prehlad&&prehlad.okno)||SKOLA_OKNO; }
+/* indexy úloh plánu bez odpovede: odpovede (kľúče) sa párujú s úlohami v poradí plánu */
+function skolaChybajuceUlohy(ulohy,kluce){
+  const ost=new Map(); for(const k of kluce||[]) ost.set(k,(ost.get(k)||0)+1);
+  const out=[]; (ulohy||[]).forEach((u,i)=>{ const n=ost.get(u.kluc)||0; if(n>0) ost.set(u.kluc,n-1); else out.push(i); });
+  return out;
+}
 function skolaRozrobena(prehlad){ const r=prehlad&&prehlad.rozrobena; return r&&r.stav==='zacata'?r:null; }
 /* najstarší deň, ktorý sa ešte dá dorobiť */
 function skolaOknoOd(prehlad,dnes){
@@ -418,7 +424,9 @@ function skolaUid(){
    odmietnuté pokusy (nezmiznú potichu — ukážu sa) a hlásenia. ucet = komu patrí. */
 function skolaFrontaPrazdna(ucet){ return {verzia:1,ucet:ucet||null,pokusy:[],lekcie:[],prijimacky:[],odmietnute:[],hlasenia:[]}; }
 function skolaFronta(){
-  if(!SKOLA.fronta){ const f=skolaLsCitaj('skola_fronta'); SKOLA.fronta=f&&f.verzia===1&&Array.isArray(f.pokusy)?f:skolaFrontaPrazdna(); }
+  if(!SKOLA.fronta){ const f=skolaLsCitaj('skola_fronta'); SKOLA.fronta=f&&f.verzia===1&&Array.isArray(f.pokusy)?f:skolaFrontaPrazdna();
+    /* nedokončenú lekciu ukáže domov (Dokončiť ▶) — staré hlásenia o nej len mätú */
+    if(Array.isArray(SKOLA.fronta.hlasenia)) SKOLA.fronta.hlasenia=SKOLA.fronta.hlasenia.filter(h=>!/nie je dokončená/.test(h.text||'')); }
   return SKOLA.fronta;
 }
 function skolaFrontaUloz(){ skolaLsUloz('skola_fronta',skolaFronta()); }
@@ -447,7 +455,7 @@ function skolaSynchronizuj(o){
   return SKOLA.sync;
 }
 async function _skolaSynchronizuj(o){
-  const f=skolaFronta(), dnes=o.dnes||skolaDen(), vys={zapisane:0,uz_boli:0,odmietnute:0,dokoncene:[],prijimacky:[],siet:false};
+  const f=skolaFronta(), dnes=o.dnes||skolaDen(), vys={zapisane:0,uz_boli:0,odmietnute:0,dokoncene:[],nedokoncene:[],prijimacky:[],siet:false};
   /* fronta patrí účtu, ktorý ju naplnil — po prihlásení iného účtu sa neodošle */
   if(o.ucet){ if(!f.ucet){ f.ucet=o.ucet; skolaFrontaUloz(); } else if(f.ucet!==o.ucet) return {...vys,inyUcet:true}; }
   const stop=()=>{ vys.siet=true; skolaFrontaUloz(); return vys; };
@@ -498,7 +506,11 @@ async function _skolaSynchronizuj(o){
     if(f.pokusy.some(z=>z.lekcia_id===L.id||(L.klient&&z.lekcia_klient===L.klient))) continue;
     const r=await skolaRpc('skola_lekcia_dokonci',{p_lekcia:L.id});
     if(r.siet) return stop();
-    if(r.chyba){ f.hlasenia.push({kedy:new Date().toISOString(),profil:L.profil,text:'Lekciu sa nepodarilo dokončiť: '+r.chyba}); }
+    if(r.chyba){
+      /* chýbajú úlohy: lekcia ostane rozrobená a domov ponúkne Dokončiť (len chýbajúce úlohy) */
+      if(/nie je dokončená/.test(r.chyba)) vys.nedokoncene.push({id:L.id,klient:L.klient||null,profil:L.profil,chyba:r.chyba});
+      else f.hlasenia.push({kedy:new Date().toISOString(),profil:L.profil,text:'Lekciu sa nepodarilo dokončiť: '+r.chyba});
+    }
     else vys.dokoncene.push({id:L.id,klient:L.klient||null,profil:L.profil,rozpis:r.data});
     f.lekcie.splice(f.lekcie.indexOf(L),1); skolaFrontaUloz();
   }
