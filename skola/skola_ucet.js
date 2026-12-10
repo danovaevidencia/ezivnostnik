@@ -488,15 +488,13 @@ async function skolaDomovDietata(){
   if(roz){
     /* rozrobená lekcia ide prvá, nech je za ktorýkoľvek deň — inak by ďalšia dostala ten istý obsah */
     const kam=roz.datum===dnes?'Dnešná lekcia':roz.datum<dnes?'Dorobiť za '+skolaDenKratko(roz.datum):'Dopredu na '+skolaDenKratko(roz.datum);
-    const ul=(roz.plan&&roz.plan.ulohy)||[], kl=[...(d.casy&&d.casy.roz&&roz.id&&d.casy.roz.id===roz.id?d.casy.roz.kluce:[]),
-      ...skolaFronta().pokusy.filter(z=>(roz.id&&z.lekcia_id===roz.id)||(roz.klient&&z.lekcia_klient===roz.klient)).map(z=>z.kluc)];
-    const hot=ul.length-skolaChybajuceUlohy(ul,kl).length;
-    tile=infoHtml({predmet:roz.predmet,celok:roz.celok,poradie:roz.poradie,druh:roz.druh,n:ul.length},kam+' · nedokončená','Dokončiť ▶',
-      `<p class="small nedokoncena">Hotové ${hot} z ${ul.length} úloh — započíta sa, keď dokončíš všetky.</p>`);
+    const rs=skolaRozStav(roz,d);
+    tile=infoHtml({predmet:roz.predmet,celok:roz.celok,poradie:roz.poradie,druh:roz.druh,n:rs.n},kam+' · nedokončená','Dokončiť ▶',
+      `<p class="small nedokoncena">Hotové ${rs.hot} z ${rs.n} úloh — započíta sa, keď dokončíš všetky.</p>`);
   } else if(!hotDnes){
     const nah=skolaNahladDna(pid,dnes,d,dnes,volba);
     tile=infoHtml(nah,'Dnešná lekcia','Začať ▶',skolaVolbaPredmetuHtml(nah))
-      +(zmeskane.length?`<p class="muted small zmeskane">Zmeškané: <b>${zmeskane.slice(0,3).map(skolaDenKratko).join(', ')}</b>${zmeskane.length>3?` a ${zmeskane.length-3} ${pl(zmeskane.length-3,'ďalší','ďalšie','ďalších')}`:''} — po dnešnej lekcii ${zmeskane.length>1?'ich':'ho'} môžeš dorobiť.</p>`:'');
+      +(zmeskane.length?`<p class="muted small zmeskane">Zmeškané: <b>${zmeskane.slice(0,3).map(skolaDenKratko).join(', ')}</b>${zmeskane.length>3?` a ${zmeskane.length-3} ${pl(zmeskane.length-3,'ďalší','ďalšie','ďalších')}`:''} — ${zmeskane.length>1?'dorobíš ich':'dorobíš ho'} v týždni nižšie, stačí ťuknúť na deň.</p>`:'');
   } else {
     const b=hotDnes.body!=null?hotDnes.body:null, vopred=skolaLekciaKedy(hotDnes)==='vopred';
     tile=`<div class="dnes hotovo"><div><div class="eyebrow">Dnešná lekcia</div><h2>Hotovo ✓${b!=null?` +${b} b`:''}</h2>
@@ -514,11 +512,7 @@ async function skolaDomovDietata(){
     }
     navyse=`<section class="card" id="navyse"><div class="ctitle"><span class="badge">➕</span><h3>Lekcia navyše</h3></div>${obsah}</section>`;
   }
-  const dniHotove=new Set(ph.tyzden.dni||[]); for(const x of lok.hotove) if(skolaPondelok(x)===skolaPondelok(dnes)) dniHotove.add(x);
-  const zmSet=new Set(zmeskane), kedy=new Map((ph.lekcie||[]).filter(l=>l.stav==='hotova').map(l=>[l.datum,skolaLekciaKedy(l)]));
-  const pond=skolaPondelok(dnes);
-  const tyzden=SKOLA_DNI.map((n,i)=>{ const dd=skolaDatumPosun(pond,i), k=kedy.get(dd);
-    return `<span class="den${dniHotove.has(dd)?' ok':''}${zmSet.has(dd)?' volny':''}${dd===dnes?' dnes':''}" title="${skolaDatumText(dd)}${k==='dorobena'?' · dorobená':k==='vopred'?' · urobená vopred':zmSet.has(dd)?' · dá sa dorobiť':''}">${n}</span>`; }).join('');
+  const tyzdenKarta=skolaTyzdenHtml({pid,ph,dnes,d,lok,roz,volba});
   const u=ph.uroven||{}, pct=u.dalsia_od?Math.round((ph.body-u.od)/(u.dalsia_od-u.od)*100):100;
   const odz=(ph.odznaky||[]).slice(-4).reverse();
   const sobota=skolaDenTyzdna(dnes)===6;
@@ -529,7 +523,7 @@ async function skolaDomovDietata(){
   ${navyse}
   ${pushKarta}
   ${prij?`<section class="card"><div class="ctitle"><span class="badge">⏱️</span><h3>Sobotná cvičná prijímačka</h3></div><p class="muted small">Voliteľná — nie je to dnešná lekcia. ${prij==='mat'?'Matematika 20 úloh, 60 min':'Slovenčina 35 úloh, 60 min'}, body sa rátajú raz za týždeň.</p><div class="row"><button class="btn ghost" type="button" id="prijimacka" data-p="${prij}">Spustiť (${prij==='mat'?'matematika':'slovenčina'})</button></div></section>`:''}
-  <section class="card"><div class="ctitle"><span class="badge">📅</span><h3>Tento týždeň ${dniHotove.size} / 6</h3></div><div class="tyzden">${tyzden}</div>
+  <section class="card" id="tyzdenKarta">${tyzdenKarta}
     ${ph.seria?`<p class="small">🔥 Séria: <b>${ph.seria}</b> ${pl(ph.seria,'týždeň','týždne','týždňov')} so splneným cieľom</p>`:''}</section>
   <section class="card"><div class="uroven"><div><div class="eyebrow">Úroveň ${u.cislo||1}</div><h3>${esc(u.nazov||'Vajíčko')}</h3><p class="small"><b>${ph.body}</b> bodov${u.dalsia?` · do „${esc(u.dalsia)}“ chýba ${u.dalsia_od-ph.body}`:''}</p>
     <div class="bar"><i style="width:${Math.max(3,Math.min(100,pct))}%"></i></div></div></div>
@@ -542,11 +536,75 @@ async function skolaDomovDietata(){
   const z=$('#zacni'); if(z) z.onclick=()=>skolaLekciaZacni(undefined,volba);
   app.querySelectorAll('[data-navyse]').forEach(b=>b.onclick=()=>skolaLekciaZacni(b.dataset.navyse,volba));
   app.querySelectorAll('[data-volba]').forEach(b=>b.onclick=()=>{ const y=window.scrollY; U.volba={pid,predmet:b.dataset.volba}; renderDomov(); window.scrollTo(0,y); });
+  app.querySelectorAll('[data-den]').forEach(b=>b.onclick=()=>{ const y=window.scrollY; U.den={pid,datum:b.dataset.den}; renderDomov(); window.scrollTo(0,y); });
+  app.querySelectorAll('[data-tyzden]').forEach(b=>b.onclick=()=>{ const y=window.scrollY; U.tyzden={pid,posun:+b.dataset.tyzden}; U.den=null; renderDomov(); window.scrollTo(0,y); });
+  app.querySelectorAll('[data-den-zacni]').forEach(b=>b.onclick=()=>b.dataset.denZacni==='roz'?skolaLekciaZacni():skolaLekciaZacni(undefined,volba,b.dataset.denZacni));
   skolaPushKartaZapoj(p);
   const pj=$('#prijimacka'); if(pj) pj.onclick=async()=>{ P=await skolaNacitajPredmet(pj.dataset.p); nastavHlavicku(); startExam(); };
   app.querySelectorAll('[data-celok]').forEach(b=>b.onclick=()=>skolaLatkaCelku(b.dataset.celok));
   skolaDomovPataZapoj();
   window.scrollTo(0,0);
+}
+/* rozrobená lekcia: koľko úloh plánu už má odpoveď (server + fronta) */
+function skolaRozStav(roz,d){
+  const ul=(roz.plan&&roz.plan.ulohy)||[], kl=[...(d.casy&&d.casy.roz&&roz.id&&d.casy.roz.id===roz.id?d.casy.roz.kluce:[]),
+    ...skolaFronta().pokusy.filter(z=>(roz.id&&z.lekcia_id===roz.id)||(roz.klient&&z.lekcia_klient===roz.klient)).map(z=>z.kluc)];
+  return {n:ul.length,hot:ul.length-skolaChybajuceUlohy(ul,kl).length};
+}
+/* Týždeň ako výber dňa: ťuk na deň ukáže jeho lekciu — hotovú, nedokončenú, alebo ju dá
+   začať (dorobiť späť / urobiť vopred) v okne servera (skola_okno: 14 dní späť, 7 dopredu).
+   Lekcia na zvolený deň je ďalšia v poradí (podľa voľby predmetu), deň len určuje, ktorý
+   deň v týždni sa ňou splní. */
+function skolaTyzdenHtml(o){
+  const {pid,ph,dnes,d,lok,roz,volba}=o;
+  const pond0=skolaPondelok(dnes), od=skolaOknoOd(ph,dnes), doD=skolaDatumPosun(dnes,skolaOkno(ph).dopredu);
+  let minP=0, maxP=0;
+  while(minP>-8&&skolaDatumPosun(pond0,7*(minP-1)+6)>=od) minP--;
+  while(maxP<8&&skolaDatumPosun(pond0,7*(maxP+1))<=doD) maxP++;
+  const posun=Math.max(minP,Math.min(maxP,U.tyzden&&U.tyzden.pid===pid?U.tyzden.posun:0)), pondT=skolaDatumPosun(pond0,7*posun);
+  const hotL=new Map((ph.lekcie||[]).filter(l=>l.stav==='hotova').map(l=>[l.datum,l])), lokHot=new Set(lok.hotove);
+  const tyzdenDni=Array.from({length:7},(_,i)=>skolaDatumPosun(pondT,i));
+  const sel=U.den&&U.den.pid===pid&&tyzdenDni.includes(U.den.datum)?U.den.datum:null;
+  const kr=x=>(+x.slice(8))+'. '+(+x.slice(5,7))+'.', velke=x=>x.charAt(0).toUpperCase()+x.slice(1);
+  let hotovych=0;
+  const dni=tyzdenDni.map((dd,i)=>{
+    const l=hotL.get(dd), hot=!!l||lokHot.has(dd), rz=!!roz&&roz.datum===dd, v=dd>=od&&dd<=doD, k=l?skolaLekciaKedy(l):null;
+    if(hot) hotovych++;
+    const t=skolaDatumText(dd)+(hot?(k==='dorobena'?' · dorobená':k==='vopred'?' · urobená vopred':' · hotová'):rz?' · nedokončená':v?(dd<dnes?' · dá sa dorobiť':dd>dnes?' · dá sa urobiť vopred':' · dnes'):' · mimo okna');
+    return `<button type="button" class="den${hot?' ok':''}${rz?' roz':''}${!hot&&!rz&&v&&dd<dnes?' volny':''}${dd===dnes?' dnes':''}${dd===sel?' sel':''}" data-den="${dd}" aria-pressed="${dd===sel}" title="${t}" aria-label="${SKOLA_DNI[i]} ${t}"${hot||rz||v?'':' disabled'}><b>${SKOLA_DNI[i]}</b><small>${+dd.slice(8)}.</small></button>`;
+  }).join('');
+  const nadpis=posun===0?'Tento týždeň':posun===1?'Budúci týždeň':posun===-1?'Minulý týždeň':'Týždeň';
+  let panel;
+  if(!sel) panel=`<p class="muted small tip">Ťukni na deň — hotovú lekciu si pozrieš, zmeškanú dorobíš a môžeš ísť aj dopredu (najďalej na ${skolaDenKratko(doD)}).</p>`;
+  else {
+    const l=hotL.get(sel), meno=velke(skolaDenKratko(sel));
+    if(l||lokHot.has(sel)){
+      const pr=l&&SKOLA_PREDMETY.find(x=>x.id===l.predmet), c=l&&skolaCelok(l.celok);
+      panel=`<div class="denpanel"><b>${meno}: hotovo ✓</b>${l?`<p class="small">${pr?pr.ikona+' '+pr.nazov:''}${c?' · '+esc(c.nazov):''}${l.spolu?` · ${l.spravne} / ${l.spolu} správne`:''}${l.body!=null?` · +${l.body} b`:''}</p>`:'<p class="small muted">Body pripíšeme, keď sa lekcia odošle.</p>'}</div>`;
+    } else if(roz&&roz.datum===sel){
+      const rs=skolaRozStav(roz,d);
+      panel=`<div class="denpanel"><b>${meno}: nedokončená</b><p class="small nedokoncena">Hotové ${rs.hot} z ${rs.n} úloh — započíta sa, keď dokončíš všetky.</p><button class="btn hot" type="button" data-den-zacni="roz">Dokončiť ▶</button></div>`;
+    } else if(sel<od){
+      const z=ph.profil&&ph.profil.zalozene?skolaDen(new Date(ph.profil.zalozene)):null;
+      panel=`<div class="denpanel"><b>${meno}</b><p class="small muted">${z&&sel<z?'Vtedy ešte eŠkola nebola založená.':`Tento deň sa už nedá dorobiť — dorábať sa dá najviac ${skolaOkno(ph).spat} dní späť.`}</p></div>`;
+    } else if(sel>doD){
+      panel=`<div class="denpanel"><b>${meno}</b><p class="small muted">Vopred sa dá ísť najďalej na ${skolaDenKratko(doD)}.</p></div>`;
+    } else if(roz){
+      panel=`<div class="denpanel"><b>${meno}</b><p class="small">Najprv dokonči nedokončenú lekciu za ${skolaDenKratko(roz.datum)} — potom môžeš urobiť aj tento deň.</p><button class="btn hot" type="button" data-den-zacni="roz">Dokončiť ▶</button></div>`;
+    } else if(lok.hotove.length&&sel!==dnes){
+      panel=`<div class="denpanel"><b>${meno}</b><p class="small muted">Ďalšia lekcia pôjde, keď sa odošle posledná — treba internet.</p></div>`;
+    } else {
+      const info=skolaNahladDna(pid,dnes,d,sel,volba), c=skolaCelok(info.celok), pr=SKOLA_PREDMETY.find(x=>x.id===info.predmet);
+      const stara=(ph.lekcie||[]).some(l=>l.datum===sel&&l.stav==='zacata');
+      panel=`<div class="denpanel"><b>${sel===dnes?'Dnešná lekcia':sel<dnes?'Dorobiť za '+skolaDenKratko(sel):'Vopred na '+skolaDenKratko(sel)}</b>${skolaVolbaPredmetuHtml(info,'Vyber si:')}
+        <p class="small">${pr?pr.ikona+' '+pr.nazov:''}${c?' · '+esc(c.nazov)+` (lekcia ${info.poradie} z ${c.lekcii})`:''} · ${info.n} úloh</p>
+        ${sel>dnes?'<p class="small muted">Lekcia vopred splní ten deň — vtedy už netreba nič.</p>':''}${stara?'<p class="small muted">Nedokončená lekcia z toho dňa sa začne odznova.</p>':''}
+        <button class="btn hot" type="button" data-den-zacni="${sel}">${sel===dnes?'Začať ▶':sel<dnes?'↩ Dorobiť ▶':'⏩ Urobiť vopred ▶'}</button></div>`;
+    }
+  }
+  return `<div class="ctitle"><span class="badge">📅</span><h3>${nadpis} ${hotovych} / 6</h3></div>
+    <div class="tnav"><button class="btn ghost sm" type="button" data-tyzden="${posun-1}" aria-label="Predchádzajúci týždeň"${posun<=minP?' disabled':''}>‹</button><span class="small muted">${kr(pondT)} – ${kr(tyzdenDni[6])}</span><button class="btn ghost sm" type="button" data-tyzden="${posun+1}" aria-label="Ďalší týždeň"${posun>=maxP?' disabled':''}>›</button></div>
+    <div class="tyzden">${dni}</div>${panel}`;
 }
 function skolaPozdrav(ph){
   const n=(ph.tyzden.dni||[]).length;
@@ -562,9 +620,9 @@ function skolaNahladDna(pid,dnes,d,datum,predmet){
 }
 /* voľba predmetu lekcie: „na rade“ je podľa striedania, dieťa si môže vziať aj druhý predmet
    (jeho ďalšiu lekciu v poradí) — keď sa mu na matiku dnes nechce */
-function skolaVolbaPredmetuHtml(nah){
+function skolaVolbaPredmetuHtml(nah,popis){
   if(!nah.moze.mat||!nah.moze.sjl) return '';
-  return `<div class="volba" role="group" aria-label="Predmet lekcie"><span class="small muted">Dnes si vyber:</span>${SKOLA_PREDMETY.map(x=>
+  return `<div class="volba" role="group" aria-label="Predmet lekcie"><span class="small muted">${popis||'Dnes si vyber:'}</span>${SKOLA_PREDMETY.map(x=>
     `<button class="chip" type="button" data-volba="${x.id}" aria-pressed="${nah.predmet===x.id}">${x.ikona} ${x.nazov}${nah.naRade===x.id?' <small>· na rade</small>':''}</button>`).join('')}</div>`;
 }
 /* push: tlačidlo, keď karta pripomienky na domove nie je (odmietnutá, zdieľané zariadenie) */
@@ -599,7 +657,7 @@ async function skolaLatkaCelku(id){
 
 /* ================= denná lekcia (§3.4) ================= */
 /* smer: bez neho dnešná (alebo rozrobená); 'spat' = dorobiť zmeškaný deň; 'dopredu' = na ďalší voľný deň */
-async function skolaLekciaZacni(smer,predmet){
+async function skolaLekciaZacni(smer,predmet,den){
   const p=U.profil, pid=p.id;
   app.innerHTML=`<section class="card"><p class="muted">Pripravujem lekciu…</p></section>`;
   try{ await Promise.all(SKOLA_PREDMETY.map(x=>skolaNacitajPredmet(x.id))); }
@@ -615,8 +673,13 @@ async function skolaLekciaZacni(smer,predmet){
   else if(roz) L={id:roz.id,predmet:roz.predmet,celok:roz.celok,poradie:roz.poradie,druh:roz.druh,plan:roz.plan,datum:roz.datum};
   else {
     /* lekcia navyše až po odoslaní dokončených — plán stojí na stave zo servera */
-    const navyse=smer==='spat'||smer==='dopredu';
-    const datum=navyse&&lok.hotove.length?null:skolaVolnyDen(d.prehlad,dnes,navyse?smer:'dnes',lok.hotove);
+    const navyse=smer==='spat'||smer==='dopredu'||(!!den&&den!==dnes);
+    let datum;
+    if(den){
+      /* deň vybraný v týždni: v okne servera a ešte bez lekcie */
+      const obs=skolaObsadeneDni(d.prehlad,lok.hotove), od=skolaOknoOd(d.prehlad,dnes), doD=skolaDatumPosun(dnes,skolaOkno(d.prehlad).dopredu);
+      datum=(navyse&&lok.hotove.length)||obs.has(den)||den<od||den>doD?null:den;
+    } else datum=navyse&&lok.hotove.length?null:skolaVolnyDen(d.prehlad,dnes,navyse?smer:'dnes',lok.hotove);
     if(!datum){ renderDomov(); return; }
     const pl_=skolaPlanDna({profil:pid,dnes,datum,prehlad:d.prehlad,casy:d.casy,gen:skolaGeneratory(),predmet});
     U.volba=null;   /* voľba platí pre túto lekciu; ďalšia je opäť podľa striedania */
