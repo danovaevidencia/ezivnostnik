@@ -43,9 +43,39 @@ const noDia=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 const norm=s=>String(s).replace(/[„“”"‚‘’']/g,'').replace(/\s+/g,' ').trim().replace(/[.!?,;:]+$/,'').trim();
 const bezHtml=s=>String(s??'').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim();
 
+/* ================= SEZÓNA: v decembri vianočný motív ================= */
+/* Deň podľa Bratislavy (jadro). data-sezona na <html> zapína štýly v index.html:
+   girlanda nad hlavičkou a sneh za kartami (pri zníženom pohybe nepadá). Sova má
+   vianočnú čiapku, konfety vianočné farby, domov dieťaťa odpočítava do Štedrého dňa.
+   Sneh berie Math.random — prúd relácie (rnd, ?seed=) ostane nedotknutý. */
+function skolaSezona(den){ return String(den||skolaDen()).slice(5,7)==='12'?'vianoce':''; }
+const jeVianoce=()=>document.documentElement.dataset.sezona==='vianoce';
+function skolaSezonaZapni(){
+  const s=skolaSezona();
+  document.documentElement.dataset.sezona=s;
+  if(s!=='vianoce'||RM()||document.querySelector('.sneh')) return;
+  const r=(a,b)=>(a+Math.random()*(b-a)).toFixed(1);
+  let h=''; for(let i=0;i<26;i++){ const v=r(3,7.5); h+=`<i style="left:${r(0,100)}%;width:${v}px;height:${v}px;opacity:${r(.45,1)};animation-duration:${r(11,22)}s;animation-delay:-${r(0,22)}s"></i>`; }
+  document.body.insertAdjacentHTML('afterbegin',`<div class="sneh" aria-hidden="true">${h}</div>`);
+}
+/* riadok na domove dieťaťa v decembri */
+function skolaSviatok(dnes){
+  if(skolaSezona(dnes)!=='vianoce') return '';
+  const d=+String(dnes).slice(8,10);
+  if(d<23){ const n=24-d; return `🎄 Do Štedrého dňa ${pl(n,'zostáva','zostávajú','zostáva')} ${n} ${pl(n,'deň','dni','dní')}.`; }
+  if(d===23) return '🎄 Zajtra je Štedrý deň!';
+  if(d===24) return '🎄 Veselé Vianoce!';
+  if(d<=26) return '🎄 Krásne sviatky!';
+  if(d<=30) return '⛄ Pekné vianočné prázdniny!';
+  return '🎆 Šťastný nový rok!';
+}
+
 /* ================= Sova Sofia ================= */
 function sova(mood,cls){
   const oops=mood==='oops';
+  /* v decembri vianočná čiapka namiesto promočnej */
+  const ciapka=jeVianoce()?'<path d="M37 27 C37 11 50 2 65 3 C80 4 93 13 99 28 L92 31 C88 22 83 17 78 16 C81 20 83 24 83 27 Z" fill="#d62f3a"/><path d="M65 3 C80 4 93 13 99 28 L95 29.5 C90 18 80 9 66 7 Z" fill="#b3202b" opacity=".55"/><rect x="32" y="23" width="56" height="12" rx="6" fill="#fff" stroke="#d9d4ea" stroke-width="1.2"/><path d="M36 31 h48" stroke="#e6e3f2" stroke-width="2.4" stroke-linecap="round"/><circle cx="98" cy="31" r="6.5" fill="#fff" stroke="#d9d4ea" stroke-width="1.2"/><circle cx="96" cy="29" r="2.2" fill="#f1eff8"/><path d="M40 27 q-7 -6 -12 -1 q5 .5 4.5 5 q4 -3.5 7.5 -4z M42 27 q2 -8 9 -8 q-2 4 1 7 q-5 -1 -10 1z" fill="#1d8f53"/><circle cx="41" cy="25.5" r="2.3" fill="#d62f3a"/><circle cx="44.5" cy="27.5" r="2.3" fill="#e8434e"/><circle cx="40.5" cy="29.5" r="2.1" fill="#c22631"/>'
+    :'<path d="M38 22 L60 12 L82 22 L60 30 Z" fill="#1b2140"/><path d="M60 22 v10" stroke="#1b2140" stroke-width="3"/><path d="M80 22 v12" stroke="#f0a020" stroke-width="2.4"/><circle cx="80" cy="36" r="3" fill="#f0a020"/>';
   return `<svg class="${cls||'mascot'}" viewBox="0 0 120 124"><g class="bob">
    <path d="M30 40 L24 14 L44 30 Z M90 40 L96 14 L76 30 Z" fill="#6b4fb8"/>
    <ellipse cx="60" cy="70" rx="40" ry="46" fill="#7c5fd0"/>
@@ -57,7 +87,7 @@ function sova(mood,cls){
    <ellipse class="lid" cx="44" cy="52" rx="15.5" ry="15.5" fill="#7c5fd0"/><ellipse class="lid" cx="76" cy="52" rx="15.5" ry="15.5" fill="#7c5fd0"/>
    <path d="M55 62 L60 ${oops?72:70} L65 62 Z" fill="#f0a020"/>
    <path d="M29 52 h62" stroke="#2a2550" stroke-width="2.4"/><circle cx="44" cy="52" r="16" fill="none" stroke="#2a2550" stroke-width="2.6"/><circle cx="76" cy="52" r="16" fill="none" stroke="#2a2550" stroke-width="2.6"/>
-   <path d="M38 22 L60 12 L82 22 L60 30 Z" fill="#1b2140"/><path d="M60 22 v10" stroke="#1b2140" stroke-width="3"/><path d="M80 22 v12" stroke="#f0a020" stroke-width="2.4"/><circle cx="80" cy="36" r="3" fill="#f0a020"/>
+   ${ciapka}
    <path d="M46 114 l-4 6 M52 115 v6 M68 115 v6 M74 114 l4 6" stroke="#f0a020" stroke-width="3" stroke-linecap="round"/>
   </g></svg>`;
 }
@@ -277,7 +307,7 @@ document.addEventListener('keydown',e=>{ if(e.key!=='Enter'||!ov.hidden||!S||S.m
 /* ================= VÝSLEDKY ================= */
 function topicBars(res){ const by={}; res.forEach(r=>{ const b=by[r.q.topic]||(by[r.q.topic]={ok:0,n:0,p:0,m:0}); b.n++; b.m+=r.q.pts; if(r.ok){ b.ok++; b.p+=r.q.pts; } });
   return `<div class="tbars">${Object.entries(by).sort((a,b)=>P.TI[a[0]]-P.TI[b[0]]).map(([t,b])=>`<div class="tbar"><span>${topicTag(t)}</span><span class="bar"><i style="width:${b.p/b.m*100}%"></i></span><span>${b.p}/${b.m} b</span><button class="btn sm lat" type="button" data-lat="${t}">📖</button></div>`).join('')}</div>`; }
-function confetti(){ if(RM()) return; const cols=(P&&P.konfety)||['#4a43c9','#d9650f','#f0b429','#1d8f53','#a29cff']; for(let i=0;i<60;i++){ const c=document.createElement('i'); c.className='confetti'; c.style.left=rnd()*100+'vw'; c.style.background=pick(cols); c.style.animationDelay=rnd()*.8+'s'; c.style.animationDuration=1.8+rnd()*1.4+'s'; document.body.appendChild(c); setTimeout(()=>c.remove(),3600); } }
+function confetti(){ if(RM()) return; const cols=jeVianoce()?['#d62f3a','#1d8f53','#f0b429','#e8434e','#2fae63','#ffffff']:(P&&P.konfety)||['#4a43c9','#d9650f','#f0b429','#1d8f53','#a29cff']; for(let i=0;i<60;i++){ const c=document.createElement('i'); c.className='confetti'; c.style.left=rnd()*100+'vw'; c.style.background=pick(cols); c.style.animationDelay=rnd()*.8+'s'; c.style.animationDuration=1.8+rnd()*1.4+'s'; document.body.appendChild(c); setTimeout(()=>c.remove(),3600); } }
 function renderResults(){
   const p=Math.round(S.pts/S.max*100), wrong=S.res.filter(r=>!r.ok);
   app.innerHTML=`<section class="card pop"><div class="res-top">${sova(p>=60?'happy':'oops','mascot')}<div><div class="big">${S.pts} / ${S.max}</div><div class="muted">bodov · ${p} %</div><p style="margin-top:6px">${p>=90?'Výborne, toto ovládaš! 🎉':p>=70?'Veľmi dobre! Pár vecí ešte doladiť.':p>=50?'Dobrý základ. Pozri si látku pri chybách a skús to znova.':'Nevadí, na to je tréning. Prejdi si látku a vyskúšaj znova.'}</p></div></div>
@@ -367,6 +397,7 @@ function smeruj(){
   if(SKOLA_PREDMETY.some(p=>p.id===id)) otvorPredmet(id); else renderDomov();
 }
 function skolaStart(){
+  skolaSezonaZapni();
   $('#mascot').innerHTML=sova('happy');
   if(typeof skolaUcetStart==='function') skolaUcetStart();
   addEventListener('hashchange',smeruj);

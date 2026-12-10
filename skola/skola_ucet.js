@@ -514,7 +514,7 @@ async function skolaDomovDietata(){
   const odz=(ph.odznaky||[]).slice(-4).reverse();
   const sobota=skolaDenTyzdna(dnes)===6;
   const prij=sobota?((ph.prijimacky||[]).length&&ph.prijimacky[ph.prijimacky.length-1].predmet==='mat'?'sjl':'mat'):null;
-  app.innerHTML=`<section class="card pop ahoj"><span class="av">${avatar(p.avatar)}</span><div><h2>Ahoj, ${esc(p.meno)}!</h2><p class="muted small">${d.offline?'Bez internetu — odpovede sa uložia a odošlú neskôr.':skolaPozdrav(ph)}</p></div></section>
+  app.innerHTML=`<section class="card pop ahoj"><span class="av">${avatar(p.avatar)}</span><div><h2>Ahoj, ${esc(p.meno)}!</h2><p class="muted small">${d.offline?'Bez internetu — odpovede sa uložia a odošlú neskôr.':skolaPozdrav(ph)}</p>${skolaSviatok(dnes)?`<p class="small sviatok">${skolaSviatok(dnes)}</p>`:''}</div></section>
   <section class="card">${tile}</section>
   ${navyse}
   ${skolaPushKartaDietata(p)}
