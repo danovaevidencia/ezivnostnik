@@ -104,10 +104,11 @@ function skolaNacitajPredmet(id){
 /* Jediné dve miesta, kde škola siaha na localStorage (stráži test_skola_pwa).
    Kľúče podľa predpony (NAVRH §7.2): štatistika voľného tréningu, offline fronta
    pokusov, „toto zariadenie patrí“, overený PIN (len soľ + SHA-256), posledná
-   kópia stavu na offline. Reláciu 'skola-auth' zapisuje supabase-js sám
+   kópia stavu na offline, komu idú push pripomienky z tohto zariadenia (len
+   endpoint a profil — kľúče odberu drží prehliadač). Reláciu 'skola-auth' zapisuje supabase-js sám
    (škola z nej len zisťuje, či je v zariadení prihlásenie).
    Súkromný režim alebo plné úložisko appku nezhodí — vráti null / false. */
-const SKOLA_LS=['skola-stats-v1','skola_fronta','skola_zariadenie','skola_pin_','skola_kopia_','skola-auth'];
+const SKOLA_LS=['skola-stats-v1','skola_fronta','skola_zariadenie','skola_pin_','skola_kopia_','skola_push','skola-auth'];
 function skolaLsCitaj(k){
   try{ const s=localStorage.getItem(k); return s===null?null:JSON.parse(s); }catch(e){ return null; }
 }

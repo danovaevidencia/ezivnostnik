@@ -23,6 +23,11 @@ const SKOLA_ADRESA='https://ezivnostnik.eu/skola/';
 /* registráciu a nové heslo posiela vlastná edge funkcia (e-maily v dizajne eŠkoly,
    šablóny prihlasovania eŽivnostníka sa nemenia); odkaz z e-mailu = #overenie=…&typ=… */
 const SKOLA_UCET_FN=SKOLA_SB_URL+'/functions/v1/skola-ucet';
+/* push pripomienky (S3, admin_113): dieťaťu v jeho čase, ak dnešná lekcia nie je hotová;
+   rodičovi večer. Posiela edge funkcia skola-push (pg_cron); SKOLA_VAPID je verejný
+   kľúč VAPID (súkromný je len vo vault) — musí sa zhodovať, inak push služba odmietne. */
+const SKOLA_PUSH_FN=SKOLA_SB_URL+'/functions/v1/skola-push';
+const SKOLA_VAPID='BP5oAil8YDd0Aw35P9OMKIN4l-s8FC-MDgvxvox10SHYJxUWP8Tfpq68ai1Vi-X1SolFMlzdZY2Qlw9dna4IWSw';
 const SKOLA_AVATARY={sova:'🦉',liska:'🦊',macka:'🐱',pes:'🐶',zajac:'🐰',panda:'🐼',jednorozec:'🦄',lev:'🦁',tucniak:'🐧',zaba:'🐸'};
 const SKOLA_BODY_DOVOD={lekcia:'Dokončená lekcia',spravne:'Správne odpovede',vyborne:'Lekcia nad 90 %',zlepsene:'Zlepšené slabé miesto',
   celok:'Zvládnutý celok',tyzden:'Týždenný cieľ 6 lekcií',prijimacka:'Cvičná prijímačka'};
@@ -176,6 +181,7 @@ async function skolaStavNacitaj(){
   U.stav=r.data;
   if(U.stav.schvaleny) skolaLsUloz('skola_kopia_stav',{uid:U.uid,email:U.email,stav:U.stav,kedy:new Date().toISOString()});
   const f=skolaFronta(); if(!f.ucet&&U.uid){ f.ucet=U.uid; skolaFrontaUloz(); }
+  skolaPushSkontroluj();
 }
 
 /* ================= synchronizácia na pozadí ================= */
@@ -314,6 +320,7 @@ function skolaFormularUctu(mod){
 async function skolaOdhlasit(){
   const f=skolaFronta(), n=f.pokusy.length+f.lekcie.length+f.prijimacky.length;
   if(n&&!confirm(`V tomto zariadení ešte čaká ${n} ${pl(n,'záznam','záznamy','záznamov')} na odoslanie. Odhlásením sa stratia. Odhlásiť aj tak?`)) return;
+  try{ await skolaPushVypni(); }catch(e){ console.error('škola: pripomienky pri odhlásení',e); }
   try{ if(SKOLA.sb) await SKOLA.sb.auth.signOut(); }catch(e){ console.error('škola: odhlásenie',e); }
   SKOLA.fronta=skolaFrontaPrazdna(); skolaFrontaUloz();
   for(const id of [...((U.stav&&U.stav.profily)||[]).map(p=>p.id),'rodic']){ skolaLsUloz('skola_kopia_'+id,null); skolaLsUloz('skola_pin_'+id,null); }
@@ -510,6 +517,7 @@ async function skolaDomovDietata(){
   app.innerHTML=`<section class="card pop ahoj"><span class="av">${avatar(p.avatar)}</span><div><h2>Ahoj, ${esc(p.meno)}!</h2><p class="muted small">${d.offline?'Bez internetu — odpovede sa uložia a odošlú neskôr.':skolaPozdrav(ph)}</p></div></section>
   <section class="card">${tile}</section>
   ${navyse}
+  ${skolaPushKartaDietata(p)}
   ${prij?`<section class="card"><div class="ctitle"><span class="badge">⏱️</span><h3>Sobotná cvičná prijímačka</h3></div><p class="muted small">Voliteľná — nie je to dnešná lekcia. ${prij==='mat'?'Matematika 20 úloh, 60 min':'Slovenčina 35 úloh, 60 min'}, body sa rátajú raz za týždeň.</p><div class="row"><button class="btn ghost" type="button" id="prijimacka" data-p="${prij}">Spustiť (${prij==='mat'?'matematika':'slovenčina'})</button></div></section>`:''}
   <section class="card"><div class="ctitle"><span class="badge">📅</span><h3>Tento týždeň ${dniHotove.size} / 6</h3></div><div class="tyzden">${tyzden}</div>
     ${ph.seria?`<p class="small">🔥 Séria: <b>${ph.seria}</b> ${pl(ph.seria,'týždeň','týždne','týždňov')} so splneným cieľom</p>`:''}</section>
@@ -523,6 +531,7 @@ async function skolaDomovDietata(){
   ${skolaDomovPata()}`;
   const z=$('#zacni'); if(z) z.onclick=()=>skolaLekciaZacni();
   app.querySelectorAll('[data-navyse]').forEach(b=>b.onclick=()=>skolaLekciaZacni(b.dataset.navyse));
+  skolaPushKartaZapoj(p);
   const pj=$('#prijimacka'); if(pj) pj.onclick=async()=>{ P=await skolaNacitajPredmet(pj.dataset.p); nastavHlavicku(); startExam(); };
   app.querySelectorAll('[data-celok]').forEach(b=>b.onclick=()=>skolaLatkaCelku(b.dataset.celok));
   skolaDomovPataZapoj();
@@ -767,6 +776,185 @@ function skolaRodicPrijimacky(ph){
     <h3>🔢 Matematika (/47)</h3>${graf('mat')}<h3>📖 Slovenčina (/80)</h3>${graf('sjl')}</section>`;
 }
 
+/* ================= push pripomienky (S3, admin_113) ================= */
+/* Odber patrí prehliadaču (jeden endpoint na zariadenie): buď dieťaťu (profil), alebo
+   rodičovi (null = večerný prehľad). Pravdu má server (skola_push_odbery, RLS); appka
+   si v 'skola_push' pamätá len endpoint a komu patrí (obnova, keď ho prehliadač vymení).
+   iPhone/iPad: len appka pridaná na plochu (iOS 16.4+). Zapína sa vždy kliknutím —
+   povolenie upozornení prehliadač dá len na priamu akciu človeka. */
+function skolaPushPodpora(){ return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window; }
+function skolaJeIos(){ return /iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1); }
+function skolaNaPloche(){ return !!(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true; }
+function skolaZB64u(s){ const t=s.replace(/-/g,'+').replace(/_/g,'/'); return Uint8Array.from(atob(t+'==='.slice((t.length+3)%4)),c=>c.charCodeAt(0)); }
+function skolaB64u(buf){ return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+const skolaCas=t=>String(t||'').slice(0,5);
+function skolaZariadenieNazov(){
+  const ua=navigator.userAgent;
+  const os=/iPhone/.test(ua)?'iPhone':/iPad/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/Android/.test(ua)?'Android':/Mac/.test(ua)?'Mac':/Windows/.test(ua)?'Windows':/Linux/.test(ua)?'Linux':'zariadenie';
+  const br=/Edg\//.test(ua)?'Edge':/Firefox\//.test(ua)?'Firefox':/CriOS|Chrome\//.test(ua)?'Chrome':/Safari\//.test(ua)?'Safari':'';
+  return (os+(br?' · '+br:'')).slice(0,80);
+}
+const SKOLA_PUSH_PREKAZKA={
+  ios:'Na iPhone a iPade chodia pripomienky len appke na ploche: v Safari ťukni na Zdieľať → Pridať na plochu, otvor eŠkolu z plochy a zapni ich tam (iOS 16.4 a novší).',
+  nepodporuje:'Tento prehliadač pripomienky (upozornenia) nepodporuje.',
+  zakazane:'Upozornenia sú pre túto stránku v prehliadači zakázané — povoľ ich v nastaveniach stránky a skús znova.'};
+/* prečo sa tu pripomienky zapnúť nedajú ('' = dajú) */
+function skolaPushPrekazka(){
+  if(skolaJeIos()&&!skolaNaPloche()) return 'ios';
+  if(!skolaPushPodpora()) return 'nepodporuje';
+  if(Notification.permission==='denied') return 'zakazane';
+  return '';
+}
+async function skolaPushRegistracia(){
+  if(!skolaPushPodpora()) return null;
+  try{ return await navigator.serviceWorker.getRegistration()||null; }catch(e){ return null; }
+}
+async function skolaPushOdber(){ const reg=await skolaPushRegistracia(); try{ return reg?await reg.pushManager.getSubscription():null; }catch(e){ return null; } }
+/* zapnúť na tomto zariadení pre profil (uuid) alebo rodiča (null) */
+async function skolaPushZapni(profil){
+  const pr=skolaPushPrekazka(); if(pr) return {chyba:SKOLA_PUSH_PREKAZKA[pr]};
+  if(!SKOLA.sb||!U.sesia||navigator.onLine===false) return {chyba:'Treba internet — skús to, keď bude pripojenie.'};
+  let pov; try{ pov=await Notification.requestPermission(); }catch(e){ pov='default'; }
+  if(pov!=='granted') return {chyba:pov==='denied'?SKOLA_PUSH_PREKAZKA.zakazane:'Bez povolenia upozornení pripomienky nepôjdu — skús znova a povoľ ich.'};
+  const reg=await skolaPushRegistracia();
+  if(!reg) return {chyba:'Appka sa ešte neuložila do zariadenia — obnov stránku a skús znova.'};
+  let sub;
+  try{
+    sub=await reg.pushManager.getSubscription();
+    const k=sub&&sub.options&&sub.options.applicationServerKey;
+    if(sub&&k&&skolaB64u(k)!==SKOLA_VAPID){ await sub.unsubscribe(); sub=null; }
+    if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:skolaZB64u(SKOLA_VAPID)});
+  }catch(e){ console.error('škola: push odber',e); return {chyba:'Prehliadač pripomienky nezapol ('+(e&&e.message||e)+').'}; }
+  return skolaPushUlozOdber(sub,profil);
+}
+async function skolaPushUlozOdber(sub,profil){
+  const j=sub.toJSON(), k=j.keys||{};
+  const r=await skolaRpc('skola_push_uloz',{p_profil:profil||null,p:{endpoint:j.endpoint,p256dh:k.p256dh,auth:k.auth,zariadenie:skolaZariadenieNazov()}});
+  if(r.chyba) return {chyba:r.siet?'Bez internetu — skús to, keď bude pripojenie.':'Neuložilo sa: '+r.chyba};
+  skolaLsUloz('skola_push',{endpoint:j.endpoint,pre:profil||null,ucet:U.uid});
+  return {ok:true};
+}
+async function skolaPushVypni(){
+  const sub=await skolaPushOdber(), ls=skolaLsCitaj('skola_push');
+  const e=sub?sub.endpoint:ls&&ls.endpoint;
+  if(e&&SKOLA.sb&&U.sesia) await skolaRpc('skola_push_zmaz',{p_endpoint:e});
+  if(sub){ try{ await sub.unsubscribe(); }catch(_){} }
+  skolaLsUloz('skola_push',null);
+}
+/* prehliadač mohol odber vymeniť alebo zahodiť — pri štarte ho potichu obnoviť */
+async function skolaPushSkontroluj(){
+  const ls=skolaLsCitaj('skola_push');
+  if(!ls||!ls.endpoint||ls.ucet!==U.uid||skolaPushPrekazka()||Notification.permission!=='granted'||navigator.onLine===false) return;
+  try{
+    const reg=await skolaPushRegistracia(); if(!reg) return;
+    let sub=await reg.pushManager.getSubscription();
+    if(sub&&sub.endpoint===ls.endpoint) return;
+    if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:skolaZB64u(SKOLA_VAPID)});
+    await skolaRpc('skola_push_zmaz',{p_endpoint:ls.endpoint});
+    await skolaPushUlozOdber(sub,ls.pre);
+  }catch(e){ console.error('škola: obnova pripomienok',e); }
+}
+async function skolaPushSkuska(){
+  const sub=await skolaPushOdber(); if(!sub) return {chyba:'Toto zariadenie nemá zapnuté pripomienky.'};
+  if(!SKOLA.sb||!U.sesia||navigator.onLine===false) return {chyba:'Treba internet.'};
+  let tok; try{ tok=(await SKOLA.sb.auth.getSession()).data.session.access_token; }catch(e){ return {chyba:'Prihlásenie vypršalo — obnov stránku.'}; }
+  try{
+    const r=await fetch(SKOLA_PUSH_FN,{method:'POST',headers:{'Content-Type':'application/json',apikey:SKOLA_SB_KEY,Authorization:'Bearer '+tok},body:JSON.stringify({akcia:'skuska',endpoint:sub.endpoint})});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok) return {ok:true};
+    if(j.kod==='prepadol') skolaLsUloz('skola_push',null);
+    return {chyba:j.error||('Chyba servera '+r.status+'.')};
+  }catch(e){ return {chyba:'Server neodpovedá — skús o chvíľu.'}; }
+}
+/* karta na domove dieťaťa: len na zariadení, ktoré mu patrí, kým pripomienku nezapne alebo neodmietne */
+function skolaPushKartaDietata(p){
+  if(!U.zar||U.zar.profil!==p.id||U.offline) return '';
+  const pr=skolaPushPrekazka(), ls=skolaLsCitaj('skola_push')||{};
+  if(pr==='nepodporuje'||(ls.ucet===U.uid&&(ls.pre===p.id||ls.skryte===p.id))) return '';
+  return `<section class="card" id="pushKarta"><div class="ctitle"><span class="badge">🔔</span><h3>Pripomienka lekcie</h3></div>
+    <p class="small">Pripomeniem ti o <b>${skolaCas(p.cas_pripomienky)||'17:00'}</b>, ak ešte nebudeš mať dnešnú lekciu hotovú.</p>
+    ${pr?`<p class="muted small">${SKOLA_PUSH_PREKAZKA[pr]}</p>`:''}
+    <div class="row">${pr==='ios'?'':`<button class="btn" type="button" id="pushZapni">🔔 Zapnúť pripomienku</button>`}<button class="btn ghost sm" type="button" id="pushNie">Nie, ďakujem</button></div>
+    <p class="hlaska" id="pushHl" role="status"></p></section>`;
+}
+function skolaPushKartaZapoj(p){
+  const k=$('#pushKarta'); if(!k) return;
+  const z=$('#pushZapni'), hl=$('#pushHl');
+  if(z) z.onclick=async()=>{
+    z.disabled=true; hl.textContent='';
+    const r=await skolaPushZapni(p.id);
+    if(r.ok) k.innerHTML=`<div class="ctitle"><span class="badge">🔔</span><h3>Pripomienka je zapnutá ✓</h3></div><p class="muted small">Čas pripomienky môže zmeniť rodič v Nastaveniach.</p>`;
+    else { hl.textContent=r.chyba; z.disabled=false; }
+  };
+  $('#pushNie').onclick=()=>{ skolaLsUloz('skola_push',{...(skolaLsCitaj('skola_push')||{}),skryte:p.id,ucet:U.uid}); k.remove(); };
+}
+/* nastavenia rodiča: časy a komu idú pripomienky z tohto zariadenia */
+function skolaPushNastaveniaHtml(prof){
+  const n=U.stav.nastavenia||{}, rez=n.vecer_rezim||'ohrozenie';
+  return `<section class="card" id="pushNast"><div class="ctitle"><span class="badge">🔔</span><h3>Pripomienky</h3></div>
+    <p class="muted small">Prídu ako upozornenie na zariadenie, kde sú zapnuté (môžu meškať pár minút). Dieťaťu len vtedy, keď dnešnú lekciu ešte nemá — urobená vopred stačí.</p>
+    <form id="fPush" class="formular" novalidate>
+      ${prof.map(p=>`<label>${esc(p.meno)} — pripomienka o<input type="time" data-cas="${p.id}" value="${skolaCas(p.cas_pripomienky)||'17:00'}" required></label>`).join('')}
+      <label>Rodičovi večer<select id="vRezim">${[['ohrozenie','len keď dnešná lekcia chýba'],['kazdy_den','každý deň krátky súhrn'],['vypnute','neposielať']].map(([k,t])=>`<option value="${k}"${k===rez?' selected':''}>${t}</option>`).join('')}</select></label>
+      <label>Večer o<input type="time" id="vCas" value="${skolaCas(n.vecer_cas)||'20:00'}" required></label>
+      <div class="row"><button class="btn sm" type="submit">Uložiť časy</button></div><p class="hlaska" id="pushNastHl" role="status"></p></form>
+    <h4>Na tomto zariadení</h4><div id="pushZar"><p class="muted small">Zisťujem…</p></div></section>`;
+}
+function skolaPushNastaveniaZapoj(prof){
+  const f=$('#fPush'); if(!f) return;
+  f.onsubmit=async e=>{
+    e.preventDefault();
+    const hl=$('#pushNastHl'); hl.classList.remove('ok'); hl.textContent='';
+    const re=/^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+    const casy=[...f.querySelectorAll('[data-cas]')].map(i=>({id:i.dataset.cas,cas:i.value.slice(0,5)}));
+    const vCas=$('#vCas').value.slice(0,5), vRez=$('#vRezim').value;
+    if(casy.some(c=>!re.test(c.cas))||!re.test(vCas)){ hl.textContent='Zadaj čas v tvare hh:mm.'; return; }
+    const teraz=skolaProfily();
+    for(const c of casy){
+      const p=teraz.find(x=>x.id===c.id); if(p&&skolaCas(p.cas_pripomienky||'17:00')===c.cas) continue;
+      const r=await skolaRpc('skola_profil_uloz',{p_id:c.id,p:{cas_pripomienky:c.cas}});
+      if(r.chyba){ hl.textContent=r.siet?'Bez internetu — ulož, keď bude pripojenie.':'Neuložilo sa: '+r.chyba; return; }
+    }
+    const n=U.stav.nastavenia||{};
+    if(skolaCas(n.vecer_cas||'20:00')!==vCas||(n.vecer_rezim||'ohrozenie')!==vRez){
+      const r=await skolaRpc('skola_nastavenia_uloz',{p:{vecer_cas:vCas,vecer_rezim:vRez}});
+      if(r.chyba){ hl.textContent=r.siet?'Bez internetu — ulož, keď bude pripojenie.':'Neuložilo sa: '+r.chyba; return; }
+    }
+    await skolaStavNacitaj();
+    hl.classList.add('ok'); hl.textContent='Uložené ✓';
+  };
+  skolaPushZariadenie(prof);
+}
+async function skolaPushZariadenie(prof){
+  const box=$('#pushZar'); if(!box) return;
+  const pr=skolaPushPrekazka();
+  if(pr==='ios'||pr==='nepodporuje'){ box.innerHTML=`<p class="muted small">${SKOLA_PUSH_PREKAZKA[pr]}</p>`; return; }
+  const sub=await skolaPushOdber();
+  let kto;   /* undefined = nedostáva, null = rodič, uuid = profil */
+  if(sub&&SKOLA.sb&&U.sesia){
+    try{ const {data,error}=await SKOLA.sb.from('skola_push_odbery').select('profil_id').eq('endpoint',sub.endpoint).maybeSingle(); if(!error&&data) kto=data.profil_id; }
+    catch(e){ console.error('škola: odber zariadenia',e); }
+  }
+  if($('#pushZar')!==box) return;
+  const kp=kto?prof.find(p=>p.id===kto):null;
+  const meno=kto===null?'rodič (večerný prehľad)':kto?(kp?avatar(kp.avatar)+' '+esc(kp.meno):'iný profil'):'';
+  box.innerHTML=`<p class="small">${kto===undefined?'Pripomienky sem nechodia.':`Pripomienky tu dostáva: <b>${meno}</b>`}</p>
+    ${pr?`<p class="muted small">${SKOLA_PUSH_PREKAZKA[pr]}</p>`:''}
+    <p class="small muted">${kto===undefined?'Zapnúť pre:':'Prepnúť na:'}</p>
+    <div class="row">${kto!==null?`<button class="btn sm${kto===undefined?'':' ghost'}" type="button" data-push="">🔑 Rodič (ja)</button>`:''}${prof.filter(p=>p.id!==kto).map(p=>`<button class="btn sm ghost" type="button" data-push="${p.id}">${avatar(p.avatar)} ${esc(p.meno)}</button>`).join('')}</div>
+    ${kto!==undefined?`<div class="row"><button class="btn sm ghost" type="button" id="pushSkuska">Poslať skúšobnú</button><button class="btn sm ghost" type="button" id="pushVyp">Vypnúť tu</button></div>`:''}
+    <p class="muted small">Jedno zariadenie dostáva pripomienky pre jedného. Dieťa si ich na svojom telefóne či tablete zapne na domovskej obrazovke („Pripomienka lekcie“).</p>
+    <p class="hlaska" id="pushHl" role="status"></p>`;
+  const hl=$('#pushHl'), ok=t=>{ hl.classList.add('ok'); hl.textContent=t; }, zle=t=>{ hl.classList.remove('ok'); hl.textContent=t; };
+  box.querySelectorAll('[data-push]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true; const r=await skolaPushZapni(b.dataset.push||null);
+    if(r.chyba){ zle(r.chyba); b.disabled=false; return; }
+    await skolaPushZariadenie(prof); const h=$('#pushHl'); if(h){ h.classList.add('ok'); h.textContent='Zapnuté ✓ — skúšobnou si to over.'; }
+  });
+  const sk=$('#pushSkuska'); if(sk) sk.onclick=async()=>{ sk.disabled=true; const r=await skolaPushSkuska(); sk.disabled=false; if(r.ok) ok('Skúšobná odoslaná — o pár sekúnd by mala prísť.'); else zle(r.chyba); };
+  const vy=$('#pushVyp'); if(vy) vy.onclick=async()=>{ vy.disabled=true; await skolaPushVypni(); await skolaPushZariadenie(prof); };
+}
+
 /* ================= nastavenia rodiča ================= */
 function skolaProfilFormular(p){
   const av=p?p.avatar:'sova';
@@ -812,6 +1000,7 @@ function skolaNastavenia(){
   <section class="card"><div class="ctitle"><span class="badge">📱</span><h3>Toto zariadenie</h3></div>
     <div class="chips">${prof.map(p=>`<button class="chip" type="button" data-zar="${p.id}" aria-pressed="${zar.profil===p.id}">Patrí: ${esc(p.meno)}</button>`).join('')}
       <button class="chip" type="button" data-zar="zdielane" aria-pressed="${zar.rezim==='zdielane'}">Zdieľané</button><button class="chip" type="button" data-zar="rodic" aria-pressed="${zar.rezim==='rodic'}">Rodič</button></div></section>
+  ${skolaPushNastaveniaHtml(prof)}
   ${f.odmietnute.length||f.hlasenia.length?`<section class="card"><div class="ctitle"><span class="badge">⚠️</span><h3>Neprijaté záznamy</h3></div>
     ${f.odmietnute.length?`<p class="small">${f.odmietnute.length} ${pl(f.odmietnute.length,'odpoveď','odpovede','odpovedí')} server odmietol:</p><ul class="small">${f.odmietnute.slice(0,20).map(z=>`<li>${skolaDatumText(z.kedy.slice(0,10))} · ${esc(skolaTypUlohy(z.kluc))} — ${esc(z.dovod)}</li>`).join('')}</ul>`:''}
     ${f.hlasenia.map(h=>`<p class="note small">${esc(h.text)}</p>`).join('')}
@@ -825,6 +1014,7 @@ function skolaNastavenia(){
   box.querySelectorAll('[data-zar]').forEach(b=>b.onclick=()=>{ const v=b.dataset.zar; skolaZariadenieUloz(v==='zdielane'||v==='rodic'?{rezim:v}:{profil:v}); U.profil=null; renderDomov(); });
   const zh=$('#zahod'); if(zh) zh.onclick=()=>{ f.odmietnute=[]; f.hlasenia=[]; skolaFrontaUloz(); renderDomov(); };
   $('#odhl').onclick=skolaOdhlasit;
+  skolaPushNastaveniaZapoj(prof);
 }
 function skolaPinNastav(profil){
   const p=profil?skolaProfily().find(x=>x.id===profil):null, box=$('#rodicObsah');
