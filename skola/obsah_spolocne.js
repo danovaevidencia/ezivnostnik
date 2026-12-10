@@ -109,9 +109,11 @@ function odpovedText(Q,a){
   else t=(Array.isArray(a)?[...a].sort((x,y)=>x-y):[]).map(i=>LET[i]+(Q.optFigs?'':') '+bezHtml(Q.opts[i]))).join(' · ');
   return t.slice(0,200);
 }
-function zapisPokus(Q,a,ok_,sekundy,zdroj){
+/* pomoc = dieťa si pred odpoveďou otvorilo postup na tomto príklade: pokus ide ako nesprávny
+   (zručnosť sa vráti medzi slabé miesta a príde znova), v odpovedi je to vidno rodičovi */
+function zapisPokus(Q,a,ok_,sekundy,zdroj,pomoc){
   const p={kedy:new Date().toISOString(),zdroj,predmet:Q.predmet,tema:Q.topic,kluc:Q.kluc,uroven:Q.lv,druh:Q.kind,
-    spravne:!!ok_,odpoved:odpovedText(Q,a),sekundy,seed:Q.seed??null};
+    spravne:!!ok_&&!pomoc,odpoved:((pomoc?'s postupom: ':'')+odpovedText(Q,a)).slice(0,200),sekundy,seed:Q.seed??null,pomoc:!!pomoc};
   SKOLA.pokusy.push(p);
   /* S1: účet školy (skola_ucet.js) zapíše pokus prihláseného dieťaťa do fronty */
   if(SKOLA.poPokuse) try{ SKOLA.poPokuse(p,S); }catch(e){ console.error('škola: pokus do fronty',e); }
@@ -266,8 +268,9 @@ function answerArea(Q,cur,locked){
   const multi=Q.kind==='multi';
   return `<div class="opts${Q.optFigs?' figs':''}">${Q.opts.map((o,i)=>{ const sel=multi?(cur||[]).includes(i):cur===i; return `<button class="opt${multi?' multi':''}${sel?' sel':''}" type="button" data-i="${i}" ${locked?'disabled':''}><span class="L">${LET[i]}</span>${Q.optFigs?o:`<span>${o}</span>`}</button>`; }).join('')}</div>`;
 }
-function feedbackHTML(Q,a,ok_){
-  let h=`<div class="fb ${ok_?'ok':'no'} pop"><div class="v">${ok_?`✓ ${pick(PRAISE)} +${Q.pts} b`:(a===undefined||a===''||(Array.isArray(a)&&!a.length))?'○ Bez odpovede – tu je postup:':`✗ ${pick(TRY)}`}</div>`;
+function feedbackHTML(Q,a,ok_,pomoc){
+  let h=`<div class="fb ${ok_?'ok':'no'} pop"><div class="v">${ok_&&pomoc?'✓ Správne — s postupom 👍':ok_?`✓ ${pick(PRAISE)} +${Q.pts} b`:(a===undefined||a===''||(Array.isArray(a)&&!a.length))?'○ Bez odpovede – tu je postup:':`✗ ${pick(TRY)}`}</div>`;
+  if(ok_&&pomoc) h+=`<div class="small">S postupom sa body za úlohu nerátajú. Podobnú úlohu ti čoskoro dám znova — skús ju potom bez postupu.</div>`;
   if(!ok_){ const nm=nearMiss(Q,a); if(nm) h+=`<div>${nm}</div>`; h+=`<div>Správna odpoveď: <b>${ansShow(Q)}</b></div>`; }
   if(Q.kind==='multi') h+=`<ul class="steps" style="list-style:none;padding-left:0">${Q.opts.map((o,i)=>`<li>${Q.ok[i]?'✅':'❌'} <b>${LET[i]}</b> ${Q.optFigs?'':o}${Q.why[i]?` <span class="muted small">(${Q.why[i]})</span>`:''}</li>`).join('')}</ul>`;
   h+=`<div><b>${P.texty.postup}</b></div><ol class="steps">${Q.ex.map(s=>`<li>${s}</li>`).join('')}</ol></div>`;
@@ -284,17 +287,28 @@ function renderQ(){
     ${passHTML(Q,true)}<div class="qtext">${Q.q}</div>${Q.fig?`<div class="fig">${Q.fig}</div>`:''}
     <div class="kind">${kindHint(Q)}</div>
     <div id="ans">${answerArea(Q,st.a,false)}</div>
+    <div class="kroky" id="kroky" hidden></div>
     <div id="fb"></div>
-    <div class="navrow"><button class="btn lat" type="button" id="lat">📖 Látka</button><span class="sp"></span><button class="btn" type="button" id="chk" ${Q.kind==='mc'?'hidden':''}>Skontrolovať</button><button class="btn hot" type="button" id="next" hidden>${S.i<S.list.length-1?'Ďalej →':lekcia?'Dokončiť lekciu ✓':'Výsledky'}</button></div>
+    <div class="navrow"><button class="btn lat" type="button" id="lat">📖 Látka</button>${(Q.ex||[]).length>=2?`<button class="btn ghost" type="button" id="postup">🪜 Postup</button>`:''}<span class="sp"></span><button class="btn" type="button" id="chk" ${Q.kind==='mc'?'hidden':''}>Skontrolovať</button><button class="btn hot" type="button" id="next" hidden>${S.i<S.list.length-1?'Ďalej →':lekcia?'Dokončiť lekciu ✓':'Výsledky'}</button></div>
   </section>`;
   $('#quit').onclick=()=>S.spat?S.spat():renderHome(); $('#lat').onclick=()=>openLesson(Q.topic);
+  /* 🪜 postup na tomto príklade: kroky po jednom, posledný (výsledok) až po odpovedi */
+  st.pomoc=0;
+  const kroky=()=>{ const kr=$('#kroky'), n=Q.ex.length, k=st.pomoc;
+    kr.hidden=false;
+    kr.innerHTML=`<div class="kroky-h">🪜 Postup na tomto príklade</div><ol class="steps">${Q.ex.slice(0,k).map(x=>`<li>${x}</li>`).join('')}</ol>
+      ${k<n-1?`<button class="btn sm" type="button" id="krok">Ďalší krok ▶</button>`:`<p class="small muted">Posledný krok je výsledok — ${Q.kind==='open'?'dopočítaj ho a napíš':'vyber odpoveď'} už ty ✍️</p>`}`;
+    const kb=$('#krok'); if(kb) kb.onclick=()=>{ st.pomoc++; kroky(); };
+  };
+  const pb=$('#postup'); if(pb) pb.onclick=()=>{ if(st.locked) return; st.pomoc=1; pb.hidden=true; kroky(); try{ $('#kroky').scrollIntoView({block:'nearest',behavior:RM()?'auto':'smooth'}); }catch(e){} };
   const finish=()=>{ if(st.locked) return; const a=Q.kind==='open'?$('#inp').value:st.a; if(!answered(Q,a)){ const z=$('#ans'); replay(z,'shake'); return; }
-    st.locked=true; const ok_=grade(Q,a), sekundy=Math.max(0,Math.round((Date.now()-st.t0)/1000));
-    if(ok_) S.pts+=Q.pts; const p=zapisPokus(Q,a,ok_,sekundy,S.zdroj||'trening'); S.res.push({q:Q,a,ok:ok_,sekundy,odpoved:p.odpoved}); stat(Q.predmet+'.'+Q.topic,ok_);
+    st.locked=true; const ok_=grade(Q,a), sekundy=Math.max(0,Math.round((Date.now()-st.t0)/1000)), pomoc=st.pomoc>0, uznane=ok_&&!pomoc;
+    if(uznane) S.pts+=Q.pts; const p=zapisPokus(Q,a,ok_,sekundy,S.zdroj||'trening',pomoc); S.res.push({q:Q,a,ok:uznane,pomoc,sekundy,odpoved:p.odpoved}); stat(Q.predmet+'.'+Q.topic,uznane);
+    { const kr=$('#kroky'); kr.hidden=true; kr.innerHTML=''; const pb=$('#postup'); if(pb) pb.hidden=true; }
     if(Q.kind==='open'){ const inp=$('#inp'); inp.disabled=true; inp.classList.add(ok_?'right':'wrong'); }
     else app.querySelectorAll('.opt').forEach(b=>{ const i=+b.dataset.i; b.disabled=true; const correct=Q.kind==='mc'?i===Q.a:Q.ok[i]; const chosen=Q.kind==='mc'?a===i:a.includes(i);
       b.classList.remove('sel'); if(correct&&chosen) b.classList.add('right'); else if(chosen) b.classList.add('wrong'); else if(correct) b.classList.add(Q.kind==='multi'?'miss':'right'); else b.classList.add('dim'); });
-    $('#fb').innerHTML=feedbackHTML(Q,a,ok_); $('#chk').hidden=true; const nx=$('#next'); nx.hidden=false; nx.focus({preventScroll:true});
+    $('#fb').innerHTML=feedbackHTML(Q,a,ok_,pomoc); $('#chk').hidden=true; const nx=$('#next'); nx.hidden=false; nx.focus({preventScroll:true});
     $('#lat').textContent='📖 Pozri si látku'; try{ $('#fb').scrollIntoView({block:'nearest',behavior:RM()?'auto':'smooth'}); }catch(e){} };
   app.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{ if(st.locked) return; const i=+b.dataset.i;
     if(Q.kind==='mc'){ st.a=i; finish(); return; }

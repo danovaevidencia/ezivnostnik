@@ -2,7 +2,7 @@
 // VERZIA = SKOLA_VERZIA v index.html (stráži dev/run_testy.js); zvyšuje sa pri
 // KAŽDEJ zmene v skola/ — statika (ikony, manifest) ide z cache, kým sa nezmení.
 // Push pripomienky (S3): obsah šifruje a posiela edge funkcia skola-push.
-const VERZIA = "2026.12.10-AI";
+const VERZIA = "2026.12.10-AJ";
 const CACHE  = "skola-" + VERZIA;
 const KOD = ["skola_jadro.js", "obsah_spolocne.js", "skola_ucet.js", "obsah_mat.js", "obsah_sjl.js"];
 // Knižnica účtu (supabase-js v presnej verzii, skola_ucet.js): z cache, inak zo

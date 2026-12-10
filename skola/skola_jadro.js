@@ -322,6 +322,10 @@ function skolaPlanDna(v){
   let predmet=posl==='mat'?'sjl':'mat';
   const druhy=predmet==='mat'?'sjl':'mat';
   if(!skuska.zaverecne&&stopy[predmet].hotova&&!stopy[druhy].hotova) predmet=druhy;
+  /* voľba dieťaťa (v.predmet): ďalšia lekcia zvoleného predmetu namiesto tej „na rade“;
+     striedanie sa potom riadi touto lekciou (R9 pozerá na poslednú dokončenú) */
+  const naRade=predmet;
+  if((v.predmet==='mat'||v.predmet==='sjl')&&(skuska.zaverecne||!stopy[v.predmet].hotova)) predmet=v.predmet;
   const n=skolaPocetUloh(predmet,v.casy);
   const pouzite=new Set(), ulohy=[];
   const uloha=(g,opak)=>{ pouzite.add(g.kluc); return {kluc:g.kluc,uroven:g.lv,opakovanie:!!opak,seed:novySeed()}; };
@@ -388,7 +392,7 @@ function skolaPlanDna(v){
   const sobota=skolaDenTyzdna(dnes)===6;
   const prij=(prehlad.prijimacky||[]).slice().sort((a,b)=>a.kedy<b.kedy?-1:1);
   const prijimacka=sobota?(prij.length&&prij[prij.length-1].predmet==='mat'?'sjl':'mat'):null;
-  return {predmet,celok,poradie,druh,datum,
+  return {predmet,naRade,celok,poradie,druh,datum,
     plan:{ulohy,celkov:skolaCelkyPredmetu(predmet).length,seed,n:ulohy.length,latka,verzia:1},
     stopy,skuska,prijimacka};
 }
