@@ -289,12 +289,12 @@ function _skolaVyber(kand,lv,pouzite,r){
   return kand.length?kand[Math.floor(r()*kand.length)]:null;
 }
 /* Opakovanie slabých miest (§4.2): termín ≤ dnes, mimo aktuálneho celku, box↑ termín↑,
-   z rôznych tém; pri zhode prednosť druhého predmetu. */
+   z rôznych tém. LEN z predmetu lekcie — lekcia slovenčiny nemá úlohy z matematiky
+   a naopak (slabé miesta druhého predmetu prídu v jeho lekcii, predmety sa striedajú). */
 function skolaSlabeMiesta(prehlad,dnes,mimoTem,predmet,gen,pocet,ajNeskor){
-  const zname=new Set(gen.map(g=>g.kluc));
+  const zname=new Set(gen.filter(g=>g.predmet===predmet).map(g=>g.kluc));
   const z=((prehlad&&prehlad.zrucnosti)||[]).filter(x=>zname.has(x.kluc)&&!mimoTem.has(x.kluc.split('.').slice(0,2).join('.'))&&(ajNeskor||x.termin<=dnes))
-    .slice().sort((a,b)=>(a.box-b.box)||(a.termin<b.termin?-1:a.termin>b.termin?1:0)
-      ||((a.kluc.split('.')[0]===predmet)-(b.kluc.split('.')[0]===predmet))||(a.kluc<b.kluc?-1:1));
+    .slice().sort((a,b)=>(a.box-b.box)||(a.termin<b.termin?-1:a.termin>b.termin?1:0)||(a.kluc<b.kluc?-1:1));
   const out=[], temy=new Set();
   for(const x of z){ const t=x.kluc.split('.').slice(0,2).join('.'); if(temy.has(t)) continue; temy.add(t); out.push(x.kluc); if(out.length>=pocet) break; }
   return out;
@@ -322,7 +322,7 @@ function skolaPlanDna(v){
   let celok, poradie, druh, latka=null;
 
   if(skuska.zaverecne){
-    /* §3.6: 60 % slabé miesta z oboch predmetov, 40 % skúškové úlohy úrovne 3 */
+    /* §3.6: 60 % slabé miesta predmetu, 40 % skúškové úlohy úrovne 3 (predmety sa nemiešajú) */
     druh='opakovanie'; celok=SKOLA_OPAKOVANIE[predmet]; poradie=1;
     const nSlabe=Math.ceil(n*0.6);
     let sl=skolaSlabeMiesta(prehlad,dnes,new Set(),predmet,gen,nSlabe,false);
@@ -368,7 +368,7 @@ function skolaPlanDna(v){
     if(opak.length<nOpak){
       const stav={}; for(const x of prehlad.celky||[]) stav[x.celok]=x;
       const zvl=new Set(CELKY.filter(x=>stav[x.id]&&stav[x.id].stav==='zvladnuty').flatMap(skolaCelokTemy));
-      const kand=gen.filter(g=>zvl.has(g.predmet+'.'+g.t)&&!temy.has(g.predmet+'.'+g.t));
+      const kand=genPredmetu.filter(g=>zvl.has(g.predmet+'.'+g.t)&&!temy.has(g.predmet+'.'+g.t));
       while(opak.length<nOpak&&kand.length){ const g=_skolaVyber(kand,2,pouzite,r); if(!g||pouzite.has(g.kluc)&&opak.some(u=>u.kluc===g.kluc)) break; opak.push(uloha(g,true)); }
       while(opak.length<nOpak){ const g=_skolaVyber(genCelku,urovne[urovne.length-1]||2,pouzite,r); if(!g) break; opak.push(uloha(g,false)); }
     }
