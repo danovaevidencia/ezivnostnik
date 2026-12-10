@@ -2,7 +2,7 @@
 // VERZIA = SKOLA_VERZIA v index.html (stráži dev/run_testy.js); zvyšuje sa pri
 // KAŽDEJ zmene v skola/ — statika (ikony, manifest) ide z cache, kým sa nezmení.
 // Push a notificationclick pribudnú v S3.
-const VERZIA = "2026.12.07-AC";
+const VERZIA = "2026.12.10-AD";
 const CACHE  = "skola-" + VERZIA;
 const KOD = ["skola_jadro.js", "obsah_spolocne.js", "skola_ucet.js", "obsah_mat.js", "obsah_sjl.js"];
 // Knižnica účtu (supabase-js v presnej verzii, skola_ucet.js): z cache, inak zo

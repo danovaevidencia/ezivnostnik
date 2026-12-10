@@ -174,12 +174,62 @@ const skolaCelok=id=>CELKY.find(c=>c.id===id)||null;
 const skolaCelkyPredmetu=p=>CELKY.filter(c=>c.predmet===p);
 function skolaCelokTemy(c){ return c?c.temy.map(t=>c.predmet+'.'+t):[]; }
 
+/* ================= dni lekcií: dnes, dorobiť späť, dopredu (admin_112) ================= */
+/* Lekcia sa počíta jednému dňu (skola_lekcie.datum, jedna na deň). Cieľ je aspoň
+   jedna denne; navyše sa dá dorobiť zmeškaný deň (najviac okno.spat dní späť, nie
+   pred založením profilu) alebo urobiť lekciu na ďalší deň dopredu (najviac
+   okno.dopredu dní). Okno posiela server (skola_prehlad.okno) a ten ho aj stráži.
+   Obsah lekcie od dňa nezávisí — vždy je to ďalšia lekcia v celku; deň určuje len,
+   kam sa lekcia v kalendári a v týždennom cieli započíta.
+   Rozrobená = naposledy začatá lekcia, ak nie je hotová; kým je, nová sa nezačína
+   (inak by dve lekcie dostali ten istý obsah). Staršia začatá je prekonaná — jej
+   deň je voľný a server ho pri dorábaní naplánuje nanovo. */
+const SKOLA_OKNO={spat:14,dopredu:7};
+function skolaOkno(prehlad){ return (prehlad&&prehlad.okno)||SKOLA_OKNO; }
+function skolaRozrobena(prehlad){ const r=prehlad&&prehlad.rozrobena; return r&&r.stav==='zacata'?r:null; }
+/* najstarší deň, ktorý sa ešte dá dorobiť */
+function skolaOknoOd(prehlad,dnes){
+  const od=skolaDatumPosun(dnes,-skolaOkno(prehlad).spat), z=prehlad&&prehlad.profil&&prehlad.profil.zalozene;
+  const zd=z?skolaDen(new Date(z)):null;
+  return zd&&zd>od?zd:od;
+}
+/* dni obsadené lekciou: hotové a rozrobená (+ dokončené v zariadení, ešte neodoslané) */
+function skolaObsadeneDni(prehlad,navyse){
+  const s=new Set(navyse||[]), r=skolaRozrobena(prehlad);
+  for(const l of (prehlad&&prehlad.lekcie)||[]) if(l.stav==='hotova') s.add(l.datum);
+  if(r) s.add(r.datum);
+  return s;
+}
+/* voľné dni späť (zmeškané), od najnovšieho */
+function skolaZmeskaneDni(prehlad,dnes,navyse){
+  const obs=skolaObsadeneDni(prehlad,navyse), od=skolaOknoOd(prehlad,dnes), out=[];
+  for(let d=skolaDatumPosun(dnes,-1);d>=od;d=skolaDatumPosun(d,-1)) if(!obs.has(d)) out.push(d);
+  return out;
+}
+/* deň pre ďalšiu lekciu: smer 'dnes' | 'spat' (najnovší zmeškaný) | 'dopredu' (najbližší voľný) */
+function skolaVolnyDen(prehlad,dnes,smer,navyse){
+  const obs=skolaObsadeneDni(prehlad,navyse);
+  if(smer==='dnes') return obs.has(dnes)?null:dnes;
+  if(smer==='spat') return skolaZmeskaneDni(prehlad,dnes,navyse)[0]||null;
+  for(let i=1;i<=skolaOkno(prehlad).dopredu;i++){ const d=skolaDatumPosun(dnes,i); if(!obs.has(d)) return d; }
+  return null;
+}
+/* ako bola lekcia urobená voči svojmu dňu: 'vcas' | 'dorobena' | 'vopred' */
+function skolaLekciaKedy(l){
+  if(!l||!l.koniec) return 'vcas';
+  const d=skolaDen(new Date(l.koniec));
+  return d>l.datum?'dorobena':d<l.datum?'vopred':'vcas';
+}
+const SKOLA_DNI_KRATKO=['po','ut','st','št','pi','so','ne'];
+function skolaDenKratko(s){ return SKOLA_DNI_KRATKO[skolaDenTyzdna(s)-1]+' '+(+s.slice(8))+'. '+(+s.slice(5,7))+'.'; }
+
 /* ================= plánovač dňa (NAVRH §3.3–3.6, §4.2) ================= */
-/* Čistá funkcia: ten istý vstup = ten istý plán (seed profil|dátum, vstupy sa
+/* Čistá funkcia: ten istý vstup = ten istý plán (seed profil|deň lekcie, vstupy sa
    triedia). Stav celkov, zručnosti a body počíta SERVER (admin_110) — plánovač
    ich len číta zo skola_prehlad. Výstup je argument skola_lekcia_zacni.
 
-   v = {profil, dnes:'RRRR-MM-DD', prehlad (skola_prehlad), casy:{mat:[s…],sjl:[s…]}
+   v = {profil, dnes:'RRRR-MM-DD', datum (deň, ktorému sa lekcia počíta; predvolene dnes),
+        prehlad (skola_prehlad), casy:{mat:[s…],sjl:[s…]}
         (sekundy posledných pokusov, najnovšie prvé), gen:[{kluc,predmet,t,lv,k}]} */
 const SKOLA_N_PREDVOLENE={mat:7,sjl:9};
 function skolaPocetUloh(predmet,casy){
@@ -250,14 +300,17 @@ function skolaSlabeMiesta(prehlad,dnes,mimoTem,predmet,gen,pocet,ajNeskor){
   return out;
 }
 function skolaPlanDna(v){
-  const dnes=v.dnes, prehlad=v.prehlad||{}, gen=(v.gen||[]).slice().sort((a,b)=>a.kluc<b.kluc?-1:1);
-  const r=mulberry32(skolaSeed(v.profil+'|'+dnes));
+  const dnes=v.dnes, datum=v.datum||dnes, prehlad=v.prehlad||{}, gen=(v.gen||[]).slice().sort((a,b)=>a.kluc<b.kluc?-1:1);
+  /* seed podľa dňa lekcie: dve lekcie v jeden deň (dnešná a dorobená/dopredu) majú iné úlohy */
+  const seed=skolaSeed(v.profil+'|'+datum), r=mulberry32(seed);
   const novySeed=()=>Math.floor(r()*4294967296)>>>0;
   let stopy={mat:skolaStopa('mat',prehlad,90),sjl:skolaStopa('sjl',prehlad,90)};
   const skuska=skolaPlanSkusky(prehlad,dnes,stopy);
   if(skuska.skracovanie) stopy={mat:skolaStopa('mat',prehlad,80),sjl:skolaStopa('sjl',prehlad,80)};
-  /* R9: iný predmet než posledná dokončená lekcia (nie podľa dňa v týždni) */
-  const hot=(prehlad.lekcie||[]).filter(l=>l.stav==='hotova').slice().sort((a,b)=>a.datum<b.datum?-1:a.datum>b.datum?1:0);
+  /* R9: iný predmet než posledná DOKONČENÁ lekcia (podľa času dokončenia, nie dňa
+     lekcie ani dňa v týždni) — striedanie platí aj pri dorábaní a lekciách dopredu */
+  const kedy=l=>l.koniec||l.datum;
+  const hot=(prehlad.lekcie||[]).filter(l=>l.stav==='hotova').slice().sort((a,b)=>kedy(a)<kedy(b)?-1:kedy(a)>kedy(b)?1:0);
   const posl=hot.length?hot[hot.length-1].predmet:null;
   let predmet=posl==='mat'?'sjl':'mat';
   const druhy=predmet==='mat'?'sjl':'mat';
@@ -328,8 +381,8 @@ function skolaPlanDna(v){
   const sobota=skolaDenTyzdna(dnes)===6;
   const prij=(prehlad.prijimacky||[]).slice().sort((a,b)=>a.kedy<b.kedy?-1:1);
   const prijimacka=sobota?(prij.length&&prij[prij.length-1].predmet==='mat'?'sjl':'mat'):null;
-  return {predmet,celok,poradie,druh,
-    plan:{ulohy,celkov:skolaCelkyPredmetu(predmet).length,seed:skolaSeed(v.profil+'|'+dnes),n:ulohy.length,latka,verzia:1},
+  return {predmet,celok,poradie,druh,datum,
+    plan:{ulohy,celkov:skolaCelkyPredmetu(predmet).length,seed,n:ulohy.length,latka,verzia:1},
     stopy,skuska,prijimacka};
 }
 /* Generátory pre plánovač (meta bez funkcií) — oba predmety musia byť načítané. */
@@ -397,18 +450,25 @@ async function _skolaSynchronizuj(o){
   /* fronta patrí účtu, ktorý ju naplnil — po prihlásení iného účtu sa neodošle */
   if(o.ucet){ if(!f.ucet){ f.ucet=o.ucet; skolaFrontaUloz(); } else if(f.ucet!==o.ucet) return {...vys,inyUcet:true}; }
   const stop=()=>{ vys.siet=true; skolaFrontaUloz(); return vys; };
-  /* 1. lekcie začaté bez siete: v ich deň ich založí server, neskôr už nie (skola_lekcia_zacni berie dnešok) */
+  /* 1. lekcie začaté bez siete: server ich založí na ich deň (aj po polnoci — ako
+     dorobenú, kým je deň v okne). Deň mimo okna alebo už hotový na inom zariadení
+     = odpovede prídu ako voľný tréning a rodič dostane hlásenie. */
+  const doTreningu=(L,preco)=>{
+    for(const z of f.pokusy) if(z.lekcia_klient===L.klient){ z.zdroj='trening'; z.lekcia_id=null; delete z.lekcia_klient; }
+    f.hlasenia.push({kedy:new Date().toISOString(),profil:L.profil,text:'Lekcia za '+skolaDatumText(L.datum)+' urobená bez internetu sa nezapísala ('+preco+'), preto jej odpovede prišli ako voľný tréning (zručnosti sa započítali, body za lekciu nie).'});
+    f.lekcie.splice(f.lekcie.indexOf(L),1);
+  };
   for(const L of f.lekcie.filter(x=>!x.id&&x.klient)){
-    if(L.datum===dnes){
-      const r=await skolaRpc('skola_lekcia_zacni',{p_profil:L.profil,p:L.zacni});
-      if(r.siet) return stop();
-      if(r.chyba){ L.chyba=r.chyba; continue; }
+    const r=await skolaRpc('skola_lekcia_zacni',{p_profil:L.profil,p:{...L.zacni,datum:L.datum}});
+    if(r.siet) return stop();
+    if(r.chyba){
+      /* dnešná ostane vo fronte a skúsi sa znova (napr. pri ďalšej synchronizácii) */
+      if(L.datum===dnes){ L.chyba=r.chyba; continue; }
+      doTreningu(L,r.chyba);
+    } else if(r.data.existujuca&&r.data.stav==='hotova') doTreningu(L,'ten deň už má hotovú lekciu z iného zariadenia');
+    else {
       L.id=r.data.id;
       for(const z of f.pokusy) if(z.lekcia_klient===L.klient){ z.lekcia_id=L.id; delete z.lekcia_klient; }
-    } else {
-      for(const z of f.pokusy) if(z.lekcia_klient===L.klient){ z.zdroj='trening'; z.lekcia_id=null; delete z.lekcia_klient; }
-      f.hlasenia.push({kedy:new Date().toISOString(),profil:L.profil,text:'Lekcia z '+skolaDatumText(L.datum)+' bola bez internetu do polnoci — server lekciu zapíše len v jej deň, preto jej odpovede prišli ako voľný tréning (zručnosti sa započítali, body za lekciu nie).'});
-      f.lekcie.splice(f.lekcie.indexOf(L),1);
     }
     skolaFrontaUloz();
   }
