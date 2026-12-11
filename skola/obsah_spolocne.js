@@ -98,7 +98,8 @@ const SKEY='skola-stats-v1';
 let STATS={temy:{},prijimacky:{}};
 { const s=skolaLsCitaj(SKEY); if(s&&s.temy) STATS={temy:s.temy,prijimacky:s.prijimacky||{}}; }
 const saveStats=()=>{ skolaLsUloz(SKEY,STATS); };
-const stat=(tema,ok_)=>{ const s=STATS.temy[tema]||(STATS.temy[tema]={ok:0,n:0}); s.n++; if(ok_) s.ok++; saveStats(); };
+const stat=(tema,ok_)=>{ if(SKOLA.nahlad) return;   /* náhľad rodiča nič nezapisuje */
+  const s=STATS.temy[tema]||(STATS.temy[tema]={ok:0,n:0}); s.n++; if(ok_) s.ok++; saveStats(); };
 
 /* ================= POKUS (do pamäte; prihlásené dieťa aj do offline fronty) ================= */
 /* odpoveď tak, ako ju uvidí rodič v „Kde sa nedarí“ (S2): písmeno aj text možnosti */
@@ -149,7 +150,11 @@ function parseTime(s){ const m=String(s).match(/(\d{1,2})\s*[:.,h ]\s*(\d{2})/);
 const lettersOf=s=>String(s).toLowerCase().replace(/[^a-záäčďéíĺľňóôŕšťúýž]/g,'');
 function checkOpen(Q,val){ const t=Q.ans.type;
   if(t==='time'){ const v=parseTime(val); return v!==null&&(v===Q.ans.v||(v+720)%1440===Q.ans.v%1440||(v%720)===(Q.ans.v%720)); }
-  if(t==='nums'){ const n=parseNums(val); return n.length===Q.ans.v.length&&n.every((x,i)=>x===Q.ans.v[i]); }
+  if(t==='nums'){ const n=parseNums(val); if(n.length===Q.ans.v.length&&n.every((x,i)=>x===Q.ans.v[i])) return true;
+    /* celé čísla oddelené čiarkou bez medzery („1500,2499“) nie sú jedno desatinné číslo */
+    if(!Q.ans.v.every(Number.isInteger)) return false;
+    const c=(String(val).replace(/(\d)[\s\u00a0](?=\d{3}\b)/g,'$1').match(/\d+/g)||[]).map(Number);
+    return c.length===Q.ans.v.length&&c.every((x,i)=>x===Q.ans.v[i]); }
   if(t==='num'){ const n=parseNums(val); return n.length===1&&n[0]===Q.ans.v; }
   if(t==='letters') return lettersOf(val)===Q.ans.v;
   const v=norm(val); return Q.ans.acc.some(a=>Q.ans.cs?norm(a)===v:norm(a).toLowerCase()===v.toLowerCase()); }
@@ -375,7 +380,7 @@ function finishExam(timeout){
     const p=answered(q,a)?zapisPokus(q,a,ok_,sekundy,'prijimacka'):null;
     return {q,a,ok:ok_,sekundy,odpoved:p?p.odpoved:''}; });
   S.pts=S.res.reduce((n,r)=>n+(r.ok?r.q.pts:0),0);
-  S.res.forEach(r=>stat(r.q.predmet+'.'+r.q.topic,r.ok)); STATS.prijimacky[P.id]={pts:S.pts,max:S.max,d:Date.now()}; saveStats();
+  S.res.forEach(r=>stat(r.q.predmet+'.'+r.q.topic,r.ok)); if(!SKOLA.nahlad){ STATS.prijimacky[P.id]={pts:S.pts,max:S.max,d:Date.now()}; saveStats(); }
   /* S1: prihlásené dieťa — skola_prijimacka_zapis (body raz za týždeň počíta server) */
   if(SKOLA.poPrijimacke) try{ SKOLA.poPrijimacke({predmet:P.id,body:S.pts,max:S.max,trvanie_min:Math.min(300,Math.max(0,used)),
     vysledky:{spravne:S.res.filter(r=>r.ok).length,uloh:S.res.length,cas_vyprsal:!!timeout}}); }catch(e){ console.error('škola: prijímačka do fronty',e); }

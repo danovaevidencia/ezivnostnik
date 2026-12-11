@@ -443,14 +443,15 @@ function skolaLekciaId(lekcia){
 function skolaPokusDoFronty(profil,p,lekcia){
   const f=skolaFronta(), id=skolaLekciaId(lekcia);
   const z={profil,uid:skolaUid(),kedy:p.kedy||new Date().toISOString(),lekcia_id:id,zdroj:p.zdroj,kluc:p.kluc,
-    uroven:p.uroven??null,druh:p.druh??null,spravne:!!p.spravne,odpoved:String(p.odpoved??'').slice(0,200),sekundy:Math.max(0,Math.min(3600,Math.round(p.sekundy||0)))};
+    uroven:p.uroven??null,druh:p.druh??null,spravne:!!p.spravne,odpoved:String(p.odpoved??'').slice(0,200),sekundy:Math.max(0,Math.min(3600,Math.round(p.sekundy||0))),
+    seed:Number.isInteger(p.seed)&&p.seed>=0?p.seed:null};   /* seed + kľúč = presné zadanie (rodič: postup pri chybe) */
   if(p.zdroj==='lekcia'&&!id) z.lekcia_klient=lekcia.klient;
   f.pokusy.push(z); skolaFrontaUloz(); return z;
 }
 function skolaLekciaDoFronty(L){ const f=skolaFronta(); const i=f.lekcie.findIndex(x=>(L.id&&x.id===L.id)||(L.klient&&x.klient===L.klient));
   if(i>=0) f.lekcie[i]={...f.lekcie[i],...L}; else f.lekcie.push(L); skolaFrontaUloz(); }
 function skolaPrijimackaDoFronty(profil,p){ skolaFronta().prijimacky.push({klient:skolaUid(),profil,p}); skolaFrontaUloz(); }
-const _skolaPokusServer=z=>({uid:z.uid,kedy:z.kedy,lekcia_id:z.lekcia_id||null,zdroj:z.zdroj,kluc:z.kluc,uroven:z.uroven,druh:z.druh,spravne:z.spravne,odpoved:z.odpoved,sekundy:z.sekundy});
+const _skolaPokusServer=z=>({uid:z.uid,kedy:z.kedy,lekcia_id:z.lekcia_id||null,zdroj:z.zdroj,kluc:z.kluc,uroven:z.uroven,druh:z.druh,spravne:z.spravne,odpoved:z.odpoved,sekundy:z.sekundy,seed:z.seed??null});
 /* Jedna synchronizácia naraz. Pri výpadku siete skončí a nič nezahodí;
    pri odmietnutí servera presunie pokus do odmietnutých s dôvodom. */
 function skolaSynchronizuj(o){
