@@ -1371,7 +1371,10 @@ function repDlazdice(A, T, kpi, y, h, farby){
     const ak = k.farba ? k.farba : k.akcent === "red" ? T.red : k.akcent === "green" ? T.green : k.akcent === "amber" ? T.amber : k.akcent === "textSec" ? T.textSec : (k.pct != null ? repFarbaStavu(k.pct, farby, T) : T.blue);
     A.rect(x, y, w, h, { fill: T.panel, r: T.rounded ? 0.08 : 0 });
     A.rect(x, y, 0.06, h, { fill: ak });
-    A.text(x + 0.17, y + 0.07, w - 0.25, 0.22, repSkrat(k.popis, w - 0.25, 10, false, T.font), { pt: 10, color: T.textSec });
+    // zmena oproti minulému reportu (štatistiky, R18 etapa 2): vpravo hore, popis sa o ňu skráti
+    const zw = k.zmena ? Math.min((w - 0.25) * 0.55, repSirkaTextu(k.zmena, 9, true, T.font) + 0.06) : 0;
+    A.text(x + 0.17, y + 0.07, w - 0.25 - zw, 0.22, repSkrat(k.popis, w - 0.25 - zw, 10, false, T.font), { pt: 10, color: T.textSec });
+    if (k.zmena) A.text(x + w - 0.08 - zw, y + 0.08, zw, 0.2, repSkrat(k.zmena, zw, 9, true, T.font), { pt: 9, bold: true, color: T.textSec, align: "r" });
     A.text(x + 0.17, y + 0.28, w - 0.25, 0.36, repSkrat(k.hodnota, w - 0.25, ptH, true, T.font), { pt: ptH, bold: true, color: T.text });
     if (T.kpiBar && k.pct != null) {
       A.rect(x + 0.17, y + h - 0.13, w - 0.34, 0.05, { fill: T.border });
@@ -2426,7 +2429,7 @@ function repKontextCyklu(){
   const an = repAnJe(P) ? repAnModel(plan, P, V.register && REP.plany[V.register] ? REP.plany[V.register] : null, REP.cyklus.stav_ku_dnu, (O.usudok || {}).cerpanie, repAnMdVolby(V.md, (O.usudok || {}).mdMesiac)) : null;
   if (an) Object.assign(an, repAnKontextZmien(O, P, an, model));   // porovnanie s minulým cyklom a trend šablóny (R16)
   // Štatistiky (R18): vlastný model nad vstupom „stat“; rez = „dáta do“ z úsudku, inak stav ku dňu
-  const stat = repStatKontext(V.stat && REP.plany[V.stat] ? REP.plany[V.stat] : null, P, O.usudok, REP.cyklus.stav_ku_dnu, repJeSviatokFn());
+  const stat = repStatKontext(V.stat && REP.plany[V.stat] ? REP.plany[V.stat] : null, P, O.usudok, REP.cyklus.stav_ku_dnu, repJeSviatokFn(), { body: repStatBodyCyklu(O), cache: repStatPamat(V.stat) });
   const view = repView(model, { profil: P, cyklus: O, qa, zmeny, trend, zmenyRegistrov, baseline, an, stat });
   const protokoly = {};
   for (const d of ["issue", "ct", "dep"]) { const v = V[d] && REP.vstupy.find(x => x.id === V[d]); if (v) protokoly[d] = v.protokol; }
@@ -2460,10 +2463,32 @@ function repKontextZmien(O, P, plan, model, reg){
   if (body.length) trend = repTrend(body.concat([{ stavKuDnu: stav, popis: "tento cyklus", model }]), P);
   return { zmeny, trend, zmenyRegistrov };
 }
+// Body štatistík reportu (R18 etapa 2): report vybraný na porovnanie (por.stat,
+// „dáta do“ por.statDo, jeho stav ku dňu por.statStav) a body trendu, ktoré nesú
+// vlastný vstup štatistík. Jeden report = jeden bod (podľa stavu ku dňu).
+function repStatBodyCyklu(O){
+  const por = O.porovnanie || {}, V = O.vstupy || {}, out = [];
+  const pridaj = (id, stav, rez, popis, pred) => {
+    if (!id || !stav || !REP.plany[id]) return;
+    const b = out.find(x => x.stavKuDnu === stav);
+    if (b) { if (pred) b.pred = true; return; }
+    out.push({ id, obsah: REP.plany[id], stavKuDnu: stav, rez: repDatum(rez) || stav, popis: popis || "", tenIsty: id === V.stat, pred: !!pred });
+  };
+  pridaj(por.stat, por.statStav || por.stavKuDnu, por.statDo, por.popis, true);
+  for (const b of ((O.trend || {}).body) || []) pridaj(b.stat, b.stavKuDnu, b.statDo, b.popis, false);
+  return out;
+}
+// Pamäť modelov bodov: platí, kým sa nezmení profil ani vstup štatistík reportu
+// (automatický návrh nastavenia sa odvodzuje z neho).
+function repStatPamat(vstup){
+  const k = REP.profilVerzia + "|" + (vstup || "");
+  if (!REP.statPamat || REP.statPamat.k !== k) REP.statPamat = { k, m: {} };
+  return REP.statPamat.m;
+}
 // Všetky vstupy, ktoré cyklus potrebuje načítať (vlastné, porovnanie, trend).
 function repVstupyCyklu(O){
   const por = O.porovnanie || {}, s = new Set(Object.values(O.vstupy || {}));
-  const dalsie = new Set([por.plan, por.issue, por.ct, por.dep, por.register, por.md].concat(((O.trend || {}).body || []).flatMap(b => [b.plan, b.register, b.md])).filter(Boolean));
+  const dalsie = new Set([por.plan, por.issue, por.ct, por.dep, por.register, por.md, por.stat].concat(((O.trend || {}).body || []).flatMap(b => [b.plan, b.register, b.md, b.stat])).filter(Boolean));
   return { vlastne: [...s], porovnanie: [...dalsie].filter(id => !s.has(id)) };
 }
 
@@ -3724,6 +3749,11 @@ function repPrenesUsudok(po, z){
   if (po.tema) o.tema = po.tema;
   return o;
 }
+// Štatistiky minulého reportu ako bod: jeho vstup a jeho „dáta do“ (úsudok, inak stav ku dňu).
+function repStatBodReportu(po, c){
+  const id = (po.vstupy || {}).stat;
+  return id ? { stat: id, statDo: repDatum((((po.usudok || {}).stat) || {}).do) || c.stav_ku_dnu } : {};
+}
 // Porovnanie nového cyklu = vstupy predošlého cyklu k jeho stavu ku dňu; trend
 // pokračuje bodmi predošlého cyklu (najviac 7 starších bodov + tento cyklus).
 function repPrenesPorovnanie(po, pred){
@@ -3731,11 +3761,11 @@ function repPrenesPorovnanie(po, pred){
   if (!V.plan) return {};
   const popis = "cyklus k " + repDMR(pred.stav_ku_dnu);
   const hod = repAnHodinySnimky((po.usudok || {}).cerpanie), navyse = Object.assign({}, V.register ? { register: V.register } : {}, hod != null ? { hodiny: hod } : {},
-    V.md ? Object.assign({ md: V.md }, (po.usudok || {}).mdMesiac ? { mdMesiac: po.usudok.mdMesiac } : {}) : {});
+    V.md ? Object.assign({ md: V.md }, (po.usudok || {}).mdMesiac ? { mdMesiac: po.usudok.mdMesiac } : {}) : {}, repStatBodReportu(po, pred));
   const body = (((po.trend || {}).body) || []).concat([Object.assign({ plan: V.plan, stavKuDnu: pred.stav_ku_dnu, popis }, navyse)]);
   const videne = new Set(), uniq = [];
   for (const b of body) { const k = b.plan + "|" + b.stavKuDnu; if (!videne.has(k)) { videne.add(k); uniq.push(b); } }
-  return { porovnanie: Object.assign({ plan: V.plan, stavKuDnu: pred.stav_ku_dnu, popis, issue: V.issue || null, ct: V.ct || null, dep: V.dep || null, cyklus: pred.id }, navyse),
+  return { porovnanie: Object.assign({ plan: V.plan, stavKuDnu: pred.stav_ku_dnu, popis, issue: V.issue || null, ct: V.ct || null, dep: V.dep || null, cyklus: pred.id }, navyse, V.stat ? { statStav: pred.stav_ku_dnu } : {}),
     trend: { body: uniq.slice(-7) } };
 }
 function repUsudok(){ return REP.cyklusObsah.usudok = REP.cyklusObsah.usudok || {}; }
@@ -4120,7 +4150,35 @@ function repPorovnanieHtml(){
     (neskor ? '<div style="color:var(--neg);font-size:12px;margin-bottom:6px">Porovnávaná snímka má stav ku dňu ' + esc(repDMR(por.stavKuDnu)) + " — nie je staršia než report, zmeny sa nepočítajú.</div>" : "") +
     '<div style="display:flex;gap:10px;flex-wrap:wrap">' + vyber("plan", "Plán na porovnanie") + vyber("issue", "Issue Log na porovnanie") + vyber("ct", "Commitment Tracker na porovnanie") + vyber("dep", "Dependency Log na porovnanie") + (repAnJe(REP.profil) ? vyber("register", "Register projektu na porovnanie") : "") + "</div>" +
     (plany.length ? '<div class="csub" style="margin:6px 0 2px">' + (repAnJe(REP.profil) ? "Body trendu ukazovateľov — bod pridaný ručne nemá vlastný register ani čerpanie" : "Body trendu míľnikov") + " (tento report je vždy posledný):</div>" + trend : '<div class="csub">Zatiaľ je nahratý len jeden plán — trend a porovnanie potrebujú staršiu snímku plánu.</div>') +
-    repBaselineRiadok(stav) + "</div>";
+    repStatPorovnanieRiadok(pis) + repBaselineRiadok(stav) + "</div>";
+}
+// Štatistiky v karte Porovnanie: s ktorým reportom sa porovnávajú. Prevezmú sa pri
+// založení reportu; report založený skôr (alebo bez porovnania) si ich prevezme tlačidlom.
+function repStatPorovnanieRiadok(pis){
+  const O = REP.cyklusObsah, por = O.porovnanie || {};
+  if (!(O.vstupy || {}).stat) return "";
+  const pred = repCyklusPred(REP.cyklus.stav_ku_dnu, REP.cyklus.id), st = por.statStav || por.stavKuDnu;
+  if (por.stat) return '<div class="csub" style="margin:6px 0 0">Štatistiky sa porovnávajú s reportom k <b>' + esc(repDMR(st)) + "</b>" + (por.statDo && por.statDo !== st ? " (jeho dáta do " + esc(repDMR(por.statDo)) + ")" : "") +
+    (!REP.plany[por.stat] ? ' — <span style="color:var(--neg)">jeho štatistické dáta sa nenačítali</span>' : "") + "." + (pis ? ' <button class="aabtn" onclick="repStatPorovnanieZrus()">Neporovnávať</button>' : "") + "</div>";
+  return '<div class="csub" style="margin:6px 0 0">Štatistiky sa s minulým reportom neporovnávajú.' + (pis && pred ? ' <button class="aabtn" onclick="repStatPorovnaniePrevezmi()">Porovnať s reportom k ' + esc(repDMR(pred.stav_ku_dnu)) + "</button>" : "") + "</div>";
+}
+function repStatPorovnanieZrus(){ const por = REP.cyklusObsah.porovnanie || {}; delete por.stat; delete por.statDo; delete por.statStav; repPrekresli(); }
+async function repStatPorovnaniePrevezmi(){
+  const cid = REP.cyklus.id, pred = repCyklusPred(REP.cyklus.stav_ku_dnu, cid);
+  if (!pred) return;
+  try {
+    REP.pracuje = "Načítavam štatistiky minulého reportu…"; repPrekresli();
+    const po = await repObsahCyklu(pred), b = repStatBodReportu(po, pred);
+    if (b.stat) await repNacitajVstup(b.stat);
+    REP.pracuje = "";
+    if (!REP.cyklus || REP.cyklus.id !== cid) return repPrekresli();          // medzitým iný report
+    if (!b.stat) { repPrekresli(); return alert("Report k " + repDMR(pred.stav_ku_dnu) + " štatistické dáta nemal — nie je s čím porovnať."); }
+    const O = REP.cyklusObsah, por = O.porovnanie = O.porovnanie || {};
+    Object.assign(por, b, { statStav: pred.stav_ku_dnu });
+    const bod = (((O.trend || {}).body) || []).find(x => x.stavKuDnu === pred.stav_ku_dnu);
+    if (bod) Object.assign(bod, b);                                            // ten istý report je aj bodom trendu
+  } catch (e) { return repChyba(e, "Štatistiky minulého reportu sa nepodarilo načítať"); }
+  repPrekresli();
 }
 function repBaselineRiadok(stav){
   const B = (REP.profil || {}).baseline;
@@ -7397,52 +7455,63 @@ function repStatGrafCasu(M, d){
   return { nazov: g.nazov || "Vývoj po týždňoch", os: "týždeň", serie, body: B.map(b => ({ popis: repStatObdobiePopis(b.o), o: b.o, v: b.v, spolu: b.v.reduce((a, x) => a + x, 0) })),
     poznamka: [von.length ? "bez " + repSk(von.length, "neúplného týždňa ", "neúplných týždňov ", "neúplných týždňov ") + von.map(repStatObdobiePopis).join(" a ") : "", skratene ? "posledných 30 týždňov" : ""].filter(Boolean).join(" · ") };
 }
-function repStatStlpceTabulky(Ag){
+// zmena = tabuľka nesie stĺpec „Zmena“ oproti minulému reportu (etapa 2).
+function repStatStlpceTabulky(Ag, zmena){
   const mie = Ag.miery.length >= 2 && Ag.miery.length <= 3 ? Ag.miery.map(m => m.nazov) : [];
-  const k = 2 + mie.length, nw = Math.min(0.17, 0.6 / k);
-  return { mie, stlpce: [{ n: "", w: 1 - k * nw }, { n: "Spolu", w: nw, align: "r" }].concat(mie.map(m => ({ n: m, w: nw, align: "r" }))).concat([{ n: "Podiel", w: nw, align: "r" }]) };
+  const k = 2 + mie.length + (zmena ? 1 : 0), nw = Math.min(0.17, 0.6 / k);
+  return { mie, stlpce: [{ n: "", w: 1 - k * nw }, { n: "Spolu", w: nw, align: "r" }].concat(mie.map(m => ({ n: m, w: nw, align: "r" }))).concat([{ n: "Podiel", w: nw, align: "r" }]).concat(zmena ? [{ n: "Zmena", w: nw, align: "r" }] : []) };
 }
-function repStatRiadok(Ag, mie, nazov, spolu, podlaMier, typ){
-  return { typ, b: [nazov, repSuma(spolu)].concat(mie.map(m => repSuma((podlaMier || {})[m] || 0))).concat([repStatPctText(repStatPct(spolu, Ag.spolu))]) };
+// zm: undefined = tabuľka stĺpec Zmena nemá; inak { pred, d } alebo null (riadok bez porovnania).
+function repStatRiadok(Ag, mie, nazov, spolu, podlaMier, typ, zm){
+  return { typ, b: [nazov, repSuma(spolu)].concat(mie.map(m => repSuma((podlaMier || {})[m] || 0))).concat([repStatPctText(repStatPct(spolu, Ag.spolu))]).concat(zm === undefined ? [] : [repStatZmenaText(zm)]) };
 }
-function repStatRiadokSpolu(Ag, mie){ const pm = {}; for (const m of Ag.miery) pm[m.nazov] = m.spolu; return repStatRiadok(Ag, mie, "Spolu", Ag.spolu, pm, "spolu"); }
+function repStatRiadokSpolu(Ag, mie, zm){ const pm = {}; for (const m of Ag.miery) pm[m.nazov] = m.spolu; return repStatRiadok(Ag, mie, "Spolu", Ag.spolu, pm, "spolu", zm); }
 // Tabuľka vedľa grafu: skupiny (bez skupín položky), najviac `max` riadkov + Ostatné + Spolu.
-function repStatTabulkaSkupin(M, vyber, max){
+function repStatTabulkaSkupin(M, vyber, max, zv){
   const V = repStatVyber(M, vyber);
   if (!V) return null;
-  const Ag = repStatAgreguj(V.rady), S = repStatStlpceTabulky(Ag);
-  const zdroj = Ag.maSkupiny ? Ag.skupiny.map(g => ({ nazov: g.nazov || "Bez skupiny", spolu: g.spolu, podlaMier: g.podlaMier })) : Ag.polozky.slice().sort((a, b) => b.spolu - a.spolu);
-  const hlava = zdroj.slice(0, max), zvysok = zdroj.slice(max), riadky = hlava.map(x => repStatRiadok(Ag, S.mie, x.nazov, x.spolu, x.podlaMier, "polozka"));
-  if (zvysok.length) { const pm = {}; for (const x of zvysok) for (const [m, v] of Object.entries(x.podlaMier || {})) pm[m] = (pm[m] || 0) + v; riadky.push(repStatRiadok(Ag, S.mie, "Ostatné (" + zvysok.length + ")", zvysok.reduce((a, x) => a + x.spolu, 0), pm, "polozka")); }
-  riadky.push(repStatRiadokSpolu(Ag, S.mie));
+  const Ag = repStatAgreguj(V.rady), S = repStatStlpceTabulky(Ag, !!zv), mapa = zv ? (Ag.maSkupiny ? zv.skupiny : zv.polozky) : null, zm = k => (mapa ? (repStatMa(mapa, k) ? mapa[k] : null) : undefined);
+  const zdroj = Ag.maSkupiny ? Ag.skupiny.map(g => ({ kluc: g.nazov, nazov: g.nazov || "Bez skupiny", spolu: g.spolu, podlaMier: g.podlaMier })) : Ag.polozky.slice().sort((a, b) => b.spolu - a.spolu).map(p => ({ kluc: p.nazov, nazov: p.nazov, spolu: p.spolu, podlaMier: p.podlaMier }));
+  const hlava = zdroj.slice(0, max), zvysok = zdroj.slice(max), riadky = hlava.map(x => repStatRiadok(Ag, S.mie, x.nazov, x.spolu, x.podlaMier, "polozka", zm(x.kluc)));
+  if (zvysok.length) { const pm = {}; for (const x of zvysok) for (const [m, v] of Object.entries(x.podlaMier || {})) pm[m] = (pm[m] || 0) + v; riadky.push(repStatRiadok(Ag, S.mie, "Ostatné (" + zvysok.length + ")", zvysok.reduce((a, x) => a + x.spolu, 0), pm, "polozka", mapa ? repStatZmenaSucet(mapa, zvysok.map(x => x.kluc)) : undefined)); }
+  riadky.push(repStatRiadokSpolu(Ag, S.mie, zv ? zv.spolu : undefined));
   S.stlpce[0].n = Ag.maSkupiny ? "Skupina" : "Položka";
   return { nazov: Ag.maSkupiny ? "Podľa skupín" : "Podľa položiek", stlpce: S.stlpce, riadky, zdroj: V.T.harok };
 }
 // Tabuľka položiek s medzisúčtami skupín.
-function repStatTabulkaPoloziek(M, vyber){
+function repStatTabulkaPoloziek(M, vyber, zv){
   const V = repStatVyber(M, vyber);
   if (!V) return null;
-  const Ag = repStatAgreguj(V.rady), S = repStatStlpceTabulky(Ag), riadky = [], pol = n => Ag.polozky.find(p => p.nazov === n);
+  const Ag = repStatAgreguj(V.rady), S = repStatStlpceTabulky(Ag, !!zv), riadky = [], pol = n => Ag.polozky.find(p => p.nazov === n);
+  const zm = (mapa, k) => (zv ? (repStatMa(mapa, k) ? mapa[k] : null) : undefined);
   for (const g of Ag.skupiny) {
-    if (Ag.maSkupiny) riadky.push(repStatRiadok(Ag, S.mie, g.nazov || "Bez skupiny", g.spolu, g.podlaMier, "skupina"));
-    for (const n of g.polozky) { const p = pol(n); riadky.push(repStatRiadok(Ag, S.mie, p.nazov, p.spolu, p.podlaMier, "polozka")); }
+    if (Ag.maSkupiny) riadky.push(repStatRiadok(Ag, S.mie, g.nazov || "Bez skupiny", g.spolu, g.podlaMier, "skupina", zm(zv && zv.skupiny, g.nazov)));
+    for (const n of g.polozky) { const p = pol(n); riadky.push(repStatRiadok(Ag, S.mie, p.nazov, p.spolu, p.podlaMier, "polozka", zm(zv && zv.polozky, p.nazov))); }
   }
-  riadky.push(repStatRiadokSpolu(Ag, S.mie));
+  riadky.push(repStatRiadokSpolu(Ag, S.mie, zv ? zv.spolu : undefined));
   S.stlpce[0].n = "Položka";
   return { stlpce: S.stlpce, riadky, odsadit: Ag.maSkupiny };
 }
 // Rebríček: pruhy podľa položiek, skupín alebo mier — zostupne, zvyšok ako Ostatné.
-function repStatRebricek(M, d){
+// zmV = zmeny výberu oproti minulému reportu (repStatZmenyVyberu) a od = jeho stav ku dňu.
+function repStatRebricek(M, d, zmV, od){
   const V = repStatVyber(M, { tabulka: d.tabulka, miery: d.miery });
   if (!V) return null;
   const podla = d.podla === "skupiny" || d.podla === "miery" ? d.podla : "polozky", suc = {};
   for (const r of V.rady) { const k = podla === "miery" ? r.mn : podla === "skupiny" ? (r.sk || "Bez skupiny") : r.pn; if (!k) continue; suc[k] = (suc[k] || 0) + r.spolu; }
   const vs = Object.entries(suc).map(([nazov, v]) => ({ nazov, v })).sort((a, b) => b.v - a.v || a.nazov.localeCompare(b.nazov, "sk"));
   const spolu = vs.reduce((a, x) => a + x.v, 0), max = Math.max(3, Math.min(14, +d.max || 12));
+  let zmena = null;
+  if (zmV) {
+    const mapa = podla === "miery" ? zmV.miery : podla === "skupiny" ? zmV.skupiny : zmV.polozky, kl = n => (podla === "skupiny" && n === "Bez skupiny" && !repStatMa(mapa, n) ? "" : n);
+    for (const x of vs) { const z = repStatMa(mapa, kl(x.nazov)) ? mapa[kl(x.nazov)] : null; if (!z) continue; x.d = z.d; if (z.pred == null) x.nove = true; }
+    const sD = (a, b) => b.d - a.d || a.nazov.localeCompare(b.nazov, "sk");
+    zmena = { od, spolu: zmV.spolu, rast: vs.filter(x => x.d > 0 && !x.nove).sort(sD).map(x => ({ nazov: x.nazov, d: x.d })), nove: vs.filter(x => x.nove && x.v > 0).map(x => x.nazov), pokles: vs.filter(x => x.d < 0).sort((a, b) => sD(b, a)).map(x => ({ nazov: x.nazov, d: x.d })) };
+  }
   const pruhy = vs.slice(0, vs.length > max ? max - 1 : max), zv = vs.slice(pruhy.length);
   if (zv.length) pruhy.push({ nazov: "Ostatné (" + zv.length + ")", v: zv.reduce((a, x) => a + x.v, 0), ostatne: true });
   for (const p of pruhy) p.pct = repStatPct(p.v, spolu);
-  return { nazov: { polozky: "Podľa položiek", skupiny: "Podľa skupín", miery: "Podľa mier" }[podla], podla, pruhy, spolu, pocet: vs.length, nulove: vs.filter(x => !x.v).length };
+  return { nazov: { polozky: "Podľa položiek", skupiny: "Podľa skupín", miery: "Podľa mier" }[podla], podla, pruhy, spolu, pocet: vs.length, nulove: vs.filter(x => !x.v).length, zmena };
 }
 // Automatický komentár rebríčka — veta z čísel; úsudok ho prepíše vlastným textom.
 function repStatKomentar(G){
@@ -7451,34 +7520,68 @@ function repStatKomentar(G){
   const p = G.pruhy.filter(x => !x.ostatne), r = ["Spolu " + repSuma(G.spolu) + " — " + G.pocet + " " + repSk(G.pocet, J[0], J[1], J[2]) + "."];
   if (p[0]) r.push("Najviac: " + p[0].nazov + " — " + repSuma(p[0].v) + " (" + repStatPctText(p[0].pct) + ").");
   if (p.length >= 4) r.push("Prvé tri tvoria " + repStatPctText(repStatPct(p[0].v + p[1].v + p[2].v, G.spolu)) + " celku.");
+  const Z = G.zmena;
+  if (Z) {                                                           // etapa 2: čo sa zmenilo od minulého reportu
+    const kedy = "Od reportu k " + repDMR(Z.od), pct = Z.spolu.pred ? Math.round(Z.spolu.d / Z.spolu.pred * 1000) / 10 : null, cis = x => repSuma(Math.abs(x));
+    r.push(Z.spolu.d ? kedy + ": " + repStatZnamienko(Z.spolu.d, cis(Z.spolu.d)) + (pct == null ? "" : " (" + repStatZnamienko(Z.spolu.d, repAnCislo(Math.abs(pct))) + " %)") + "." : kedy + " bez zmeny.");
+    if (Z.rast.length) r.push("Najviac pribudlo: " + Z.rast.slice(0, 3).map(x => x.nazov + " (+" + cis(x.d) + ")").join(", ") + ".");
+    if (Z.nove.length) r.push("Nové oproti minulému reportu: " + Z.nove.slice(0, 3).join(", ") + (Z.nove.length > 3 ? " a ďalšie " + (Z.nove.length - 3) : "") + ".");
+    if (Z.pokles.length) r.push("Menej než minule: " + Z.pokles.slice(0, 2).map(x => x.nazov + " (−" + cis(x.d) + ")").join(", ") + ".");
+  }
   if (G.nulove) r.push(G.nulove + " " + repSk(G.nulove, J[0], J[1], J[2]) + " bez záznamu.");
   return r.join("\n");
 }
+function repStatSoZmenou(u, dz){ if (dz) { u.zmena = dz.text; u.delta = dz.d; u.pred = dz.pred; } return u; }
 function repStatSnimky(stat, usudok, vybrane, vHlavnom){
-  const M = stat.model, S = stat.nastavenie, kom = (((usudok || {}).stat) || {}).komentare || {}, out = [];
-  for (const d of S.snimky || []) {
-    if (!d || d.zap === false || !REP_STAT_TYPY[d.typ]) continue;
-    const kluc = "stat:" + d.kluc, T = M.tabulky[d.tabulka];
-    const z = { kluc, typ: { prehlad: "statPrehlad", tabulka: "statTabulka", rebricek: "statRebricek" }[d.typ], nazov: d.nazov || "Štatistiky", zahrnuta: vybrane(kluc), balik: "statistiky", vHlavnom: vHlavnom == null ? S.vHlavnom !== false : !!vHlavnom, statKluc: d.kluc,
+  const M = stat.model, S = stat.nastavenie, kom = (((usudok || {}).stat) || {}).komentare || {}, out = [], Z = stat.zmeny || null;
+  const vH = vHlavnom == null ? S.vHlavnom !== false : !!vHlavnom;
+  for (const d of repStatZapnuteSnimky(S)) {
+    const kluc = "stat:" + d.kluc, T = M.tabulky[d.tabulka], zd = (Z && Z.dlazdice[d.kluc]) || [], zv = (Z && Z.vybery[d.kluc]) || {};
+    const z = { kluc, typ: { prehlad: "statPrehlad", tabulka: "statTabulka", rebricek: "statRebricek" }[d.typ], nazov: d.nazov || "Štatistiky", zahrnuta: vybrane(kluc), balik: "statistiky", vHlavnom: vH, statKluc: d.kluc,
       dataDo: T ? T.dataDo : M.rez, zdroj: T ? "Zdroj: " + T.subor + " · hárok " + T.harok + ((d.miery || []).length ? " · " + d.miery.join(", ") : "") : "", chyba: T ? "" : "Tabuľka „" + (d.tabulka || "?") + "“ v nahratých súboroch nie je — snímka nemá z čoho počítať." };
-    z.dlazdice = (d.dlazdice || []).slice(0, 5).map(x => repStatUkazovatel(M, Object.assign({ tabulka: d.tabulka }, x)));
-    if (T && d.typ === "prehlad") { z.graf = repStatGrafCasu(M, d); z.tabulka = d.tabulkaVedla ? repStatTabulkaSkupin(M, { tabulka: d.tabulkaVedla, miery: d.tabulkaVedla === d.tabulka ? d.miery : null }, 12) : null; }
-    if (T && d.typ === "tabulka") z.tabulka = repStatTabulkaPoloziek(M, { tabulka: d.tabulka, miery: d.miery });
-    if (T && d.typ === "rebricek") { z.graf = repStatRebricek(M, d); const ruc = String(kom[d.kluc] || "").trim(); z.komentar = ruc ? { text: ruc, zdroj: "rucne" } : { text: repStatKomentar(z.graf), zdroj: "auto" }; }
+    z.dlazdice = (d.dlazdice || []).slice(0, 5).map((x, j) => repStatSoZmenou(repStatUkazovatel(M, repStatDlazdicaDef(d, x)), zd[j]));
+    if (T && d.typ === "prehlad") { z.graf = repStatGrafCasu(M, d); z.tabulka = d.tabulkaVedla ? repStatTabulkaSkupin(M, { tabulka: d.tabulkaVedla, miery: d.tabulkaVedla === d.tabulka ? d.miery : null }, 12, zv.vedla) : null; }
+    if (T && d.typ === "tabulka") z.tabulka = repStatTabulkaPoloziek(M, { tabulka: d.tabulka, miery: d.miery }, zv.hlavny);
+    if (T && d.typ === "rebricek") { z.graf = repStatRebricek(M, d, zv.hlavny, Z && Z.pred.stavKuDnu); const ruc = String(kom[d.kluc] || "").trim(); z.komentar = ruc ? { text: ruc, zdroj: "rucne" } : { text: repStatKomentar(z.graf), zdroj: "auto" }; }
+    // pod čiarou: proti čomu je „zmena“ — len keď ju snímka naozaj nesie
+    if (Z && z.zdroj && (zd.some(Boolean) || (d.typ === "prehlad" ? zv.vedla : zv.hlavny))) z.zdroj += " · zmena = oproti reportu k " + repDMR(Z.pred.stavKuDnu);
     out.push(z);
   }
+  if (stat.trend && stat.trend.riadky.length) out.push(repStatVyvojSnimka(stat, vybrane("stat:vyvoj"), vH));
   return out;
+}
+// Strana „Vývoj ukazovateľov“: stĺpec = report (starší → tento), riadok = ukazovateľ snímky.
+function repStatVyvojSnimka(stat, zahrnuta, vHlavnom){
+  const t = stat.trend, Z = stat.zmeny || null, n = t.body.length, ip = t.body.findIndex(b => b.pred), k = n + (ip >= 0 ? 1 : 0), nw = Math.min(0.12, 0.62 / k);
+  const roky = new Set(t.body.map(b => b.stavKuDnu.slice(0, 4))).size > 1, riadky = [];
+  const stlpce = [{ n: "Ukazovateľ", w: 1 - nw * k }].concat(t.body.map(b => ({ n: b.teraz ? "Teraz" : roky ? repDMR(b.stavKuDnu) : repDM(b.stavKuDnu), w: nw, align: "r" }))).concat(ip >= 0 ? [{ n: "Zmena", w: nw, align: "r" }] : []);
+  let sn = null;
+  for (const r of t.riadky) {
+    if (r.snimka !== sn) { sn = r.snimka; riadky.push({ typ: "skupina", b: [r.snimkaNazov || "Štatistiky"] }); }
+    const dz = ip >= 0 && !(Z && Z.neporovna[r.tabulka]) ? repStatDelta(r.typ, r.hodnoty[n - 1].cislo, r.hodnoty[ip].cislo) : null;
+    riadky.push({ typ: "polozka", delta: dz ? dz.d : null, b: [r.popis].concat(r.hodnoty.map(h => h.text)).concat(ip >= 0 ? [dz ? dz.text : "—"] : []) });
+  }
+  return { kluc: "stat:vyvoj", typ: "statTabulka", nazov: "Vývoj ukazovateľov", zahrnuta, balik: "statistiky", vHlavnom, statKluc: "vyvoj", dataDo: stat.rez, chyba: "", dlazdice: [], vyvoj: true,
+    zdroj: "Každý stĺpec je ten istý výpočet nad dátami svojho reportu, k jeho „Dáta do“" + (ip >= 0 ? " · zmena = tento report oproti reportu k " + repDMR(t.body[ip].stavKuDnu) : ""),
+    tabulka: { stlpce, riadky, odsadit: true, jedenStlpec: true } };
 }
 // Kontext štatistík cyklu: model k dátumu rezu, kontroly a nastavenie. Bez
 // vlastného nastavenia v profile ide automatický návrh zo súborov.
-function repStatKontext(obsah, profil, usudok, stavKuDnu, jeSviatok){
+// volby.body = minulé reporty so štatistikami (etapa 2, repStatBodyCyklu); volby.cache
+// = pamäť modelov bodov medzi prekresleniami.
+function repStatKontext(obsah, profil, usudok, stavKuDnu, jeSviatok, volby){
   if (!obsah || !Array.isArray(obsah.tabulky)) return null;
   const vlastne = repStatNastavenie(profil), S = vlastne || repStatNavrh(obsah, profil && profil.statistiky);
   const rez = repDatum((((usudok || {}).stat) || {}).do) || stavKuDnu || null;
   const model = repStatModel(obsah, S, { rez, jeSviatok });
   const kontroly = repStatKontroly(model, S, obsah);
+  const out = { model, nastavenie: S, kontroly, auto: !vlastne, rez };
+  const B = repStatBody(S, (volby && volby.body) || [], stavKuDnu, rez, jeSviatok, (volby && volby.cache) || null), pred = B.body.find(b => b.pred) || null;
+  if (pred) { out.zmeny = repStatZmeny(model, S, pred); for (const k of repStatKontrolyZmien(model, out.zmeny)) kontroly.push(k); }
+  else if (B.zlyPred) kontroly.push({ uroven: "upozornenie", kod: "POROVNANIE_DATUM", text: "Report k " + repDMR(B.zlyPred.stavKuDnu) + " mal štatistiky s dátami do " + repDMR(B.zlyPred.rez) + ", tento ich má do " + repDMR(rez) + " — zmeny od minulého reportu sa nepočítajú. Skontrolujte „Dáta do“ v úsudku." });
+  if (B.body.length) { const stl = B.body.slice(-REP_STAT_BODOV); if (pred && !stl.includes(pred)) stl[0] = pred; out.trend = repStatVyvoj(model, S, stl, stavKuDnu); }
   if (!vlastne) kontroly.unshift({ uroven: "info", kod: "AUTO", text: "Štatistiky idú podľa automatického návrhu zo súborov — krátke názvy, skupiny a zloženie snímok upravíte v Nastavení → Štatistiky." });
-  return { model, nastavenie: S, kontroly, auto: !vlastne, rez };
+  return out;
 }
 // Dlaždica štatistík na strane Prehľad: odkaz na ukazovateľ snímky (bez druhej definície).
 function repStatKpi(k, stat){
@@ -7486,13 +7589,131 @@ function repStatKpi(k, stat){
   if (!stat) return z;
   const s = (stat.nastavenie.snimky || []).find(x => x.kluc === k.snimka), d = s && (s.dlazdice || []).find(x => x.popis === k.ukaz);
   if (!d) { z.sub = "ukazovateľ v nastavení štatistík nie je"; return z; }
-  const u = repStatUkazovatel(stat.model, Object.assign({ tabulka: s.tabulka }, d));
-  return Object.assign(z, { popis: k.popis || u.popis, hodnota: u.hodnota, sub: u.sub, akcent: u.akcent });
+  const u = repStatSoZmenou(repStatUkazovatel(stat.model, repStatDlazdicaDef(s, d)), stat.zmeny && (stat.zmeny.dlazdice[s.kluc] || [])[s.dlazdice.indexOf(d)]);
+  return Object.assign(z, { popis: k.popis || u.popis, hodnota: u.hodnota, sub: u.sub, akcent: u.akcent }, u.zmena ? { zmena: u.zmena } : {});
 }
 function repStatKpiKandidati(S){
   const out = [];
   for (const s of (S && S.snimky) || []) if (s.zap !== false) for (const d of s.dlazdice || []) if (d.popis && !out.some(x => x.snimka === s.kluc && x.ukaz === d.popis)) out.push({ typ: "stat", snimka: s.kluc, ukaz: d.popis, popis: "Štatistiky: " + d.popis });
   return out;
+}
+
+// ── R18.12 Etapa 2: porovnanie s minulým reportom a vývoj po reportoch ──
+// Bod (minulý report) = TEN ISTÝ repStatModel nad vstupom toho reportu, k jeho
+// „dáta do“ a s dnešným nastavením. Porovnanie modely len odčíta — vlastné
+// pravidlo súčtu nemá a mať nesmie. Do kontextu (a do snímky uzavretého reportu)
+// idú len odvodené čísla, modely bodov nie.
+// bod: { id, obsah, rez, stavKuDnu, popis, tenIsty, pred }
+//   tenIsty = bod číta ten istý vstup ako tento report (nový súbor medzitým neprišiel)
+//   pred    = bod, proti ktorému sa ráta „zmena“ (report vybraný na porovnanie)
+const REP_STAT_BODOV = 5;                                         // stĺpcov minulých reportov na strane Vývoj
+function repStatZapnuteSnimky(S){ return ((S && S.snimky) || []).filter(d => d && d.zap !== false && REP_STAT_TYPY[d.typ]); }
+function repStatDlazdicaDef(s, d){ return Object.assign({ tabulka: s.tabulka }, d); }
+function repStatDefKluc(def){ return JSON.stringify([def.typ || "sucet", def.tabulka || "", def.miery || null, def.polozky || null, def.skupina || null, def.z || null]); }
+function repStatMa(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
+function repStatBody(S, body, stavKuDnu, rez, jeSviatok, cache){
+  const out = [];
+  let zlyPred = null;
+  for (const b of body.slice().sort((x, y) => (x.stavKuDnu < y.stavKuDnu ? -1 : 1))) {
+    if (!b || !b.obsah || !Array.isArray(b.obsah.tabulky) || !b.stavKuDnu || (stavKuDnu && b.stavKuDnu >= stavKuDnu)) continue;
+    const r = b.rez || b.stavKuDnu;
+    if (rez && r >= rez) { if (b.pred) zlyPred = { stavKuDnu: b.stavKuDnu, rez: r }; continue; }   // bod s dátami do rovnakého alebo neskoršieho dňa nie je „minule“
+    const k = b.id ? b.id + "|" + r : null;
+    const model = (k && cache && cache[k]) || repStatModel(b.obsah, S, { rez: r, jeSviatok });
+    if (k && cache) cache[k] = model;
+    out.push({ stavKuDnu: b.stavKuDnu, rez: r, popis: b.popis || "", tenIsty: !!b.tenIsty, pred: !!b.pred, model });
+  }
+  return { body: out, zlyPred };
+}
+function repStatZnamienko(d, text){ return (d > 0 ? "+" : d < 0 ? "−" : "") + text; }
+// Zmena ukazovateľa: podiel v percentuálnych bodoch, ostatné v počte.
+function repStatDelta(typ, teraz, pred){
+  if (teraz == null || pred == null) return null;
+  if (typ === "podiel") { const d = Math.round((teraz - pred) * 10) / 10; return { pred, d, text: d ? repStatZnamienko(d, repAnCislo(Math.abs(d)) + " p. b.") : "bez zmeny" }; }
+  const d = teraz - pred;
+  return { pred, d, pct: pred ? Math.round(d / pred * 1000) / 10 : null, text: d ? repStatZnamienko(d, repSuma(Math.abs(d))) : "bez zmeny" };
+}
+function repStatZmenaText(z){ return !z ? "" : z.pred == null ? "nové" : z.d ? repStatZnamienko(z.d, repSuma(Math.abs(z.d))) : "0"; }
+function repStatZaciatok(T){ return T.od || (T.obdobia.length ? repStatObdobieOd(T.obdobia[0]) : null); }
+// Prečo sa tabuľka s bodom nedá porovnať (null = dá): bod ju nemá, alebo mal dáta
+// od iného dňa — rozdiel súčtov by potom nebol prírastok medzi reportmi.
+function repStatNeporovna(Tt, Tp){
+  if (!Tp) return { dovod: "nova" };
+  const a = repStatZaciatok(Tt), b = repStatZaciatok(Tp);
+  return a && b && a !== b ? { dovod: "rozsah", od: a, odPred: b } : null;
+}
+// Zmeny výberu po položkách, skupinách a mierach: názov → { pred, d }; pred null =
+// bod položku nemal. Súčty oboch strán ráta repStatAgreguj.
+function repStatZmenyVyberu(Mt, Mp, vyber){
+  const Vt = repStatVyber(Mt, vyber), Vp = repStatVyber(Mp, vyber);
+  if (!Vt || !Vp || repStatNeporovna(Vt.T, Vp.T)) return null;
+  const At = repStatAgreguj(Vt.rady), Ap = repStatAgreguj(Vp.rady);
+  const mapa = (a, b) => { const pm = {}, o = {}; for (const x of b) pm[x.nazov] = x.spolu; for (const x of a) o[x.nazov] = { pred: repStatMa(pm, x.nazov) ? pm[x.nazov] : null, d: x.spolu - (repStatMa(pm, x.nazov) ? pm[x.nazov] : 0) }; return o; };
+  return { polozky: mapa(At.polozky, Ap.polozky), skupiny: mapa(At.skupiny, Ap.skupiny), miery: mapa(At.miery, Ap.miery), spolu: { pred: Ap.spolu, d: At.spolu - Ap.spolu } };
+}
+function repStatZmenaSucet(mapa, nazvy){
+  let pred = null, d = 0, n = 0;
+  for (const k of nazvy) { if (!repStatMa(mapa, k)) continue; const z = mapa[k]; n++; d += z.d; if (z.pred != null) pred = (pred || 0) + z.pred; }
+  return n ? { pred, d } : null;
+}
+// Obdobia, ktoré mal bod už uzavreté (úplný týždeň, deň pred jeho „dáta do“) a tento
+// report ich má s inými číslami — spätná oprava dát v novom súbore.
+function repStatSpatne(Tt, Tp){
+  if (!Tt.obdobia.length || !Tp.obdobia.length) return [];
+  const hod = T => { const m = {}; T.obdobia.forEach((o, i) => { const r = {}; for (const x of T.rady) { if (!x.h) continue; const k = JSON.stringify([x.p || "", x.m || ""]); r[k] = (r[k] || 0) + (x.h[i] || 0); } m[o] = r; }); return m; };
+  const ht = hod(Tt), hp = hod(Tp), out = [];
+  for (const o of Tp.obdobia) {
+    if (!repStatMa(ht, o) || (repStatJeTyzden(o) ? Tp.neuplne.includes(o) || Tt.neuplne.includes(o) : !(Tp.dataDo && o < Tp.dataDo))) continue;
+    if ([...new Set(Object.keys(ht[o]).concat(Object.keys(hp[o])))].some(k => (ht[o][k] || 0) !== (hp[o][k] || 0))) out.push(o);
+  }
+  return out;
+}
+function repStatZmeny(M, S, bod){
+  const P = bod.model, Z = { pred: { stavKuDnu: bod.stavKuDnu, rez: bod.rez, popis: bod.popis, tenIsty: bod.tenIsty }, neporovna: {}, spatne: {}, dlazdice: {}, vybery: {} };
+  for (const k of repStatPouziteTabulky(S)) {
+    const Tt = M.tabulky[k];
+    if (!Tt) continue;
+    const n = repStatNeporovna(Tt, P.tabulky[k]);
+    if (n) Z.neporovna[k] = n;
+    else if (!bod.tenIsty) { const sp = repStatSpatne(Tt, P.tabulky[k]); if (sp.length) Z.spatne[k] = sp; }
+  }
+  for (const s of repStatZapnuteSnimky(S)) {
+    Z.dlazdice[s.kluc] = (s.dlazdice || []).slice(0, 5).map(d => {
+      const def = repStatDlazdicaDef(s, d);
+      return !M.tabulky[def.tabulka] || Z.neporovna[def.tabulka] ? null : repStatDelta(def.typ || "sucet", repStatUkazovatel(M, def).cislo, repStatUkazovatel(P, def).cislo);
+    });
+    const v = {};
+    if (M.tabulky[s.tabulka]) v.hlavny = repStatZmenyVyberu(M, P, { tabulka: s.tabulka, miery: s.miery });
+    if (s.typ === "prehlad" && s.tabulkaVedla && M.tabulky[s.tabulkaVedla]) v.vedla = repStatZmenyVyberu(M, P, { tabulka: s.tabulkaVedla, miery: s.tabulkaVedla === s.tabulka ? s.miery : null });
+    Z.vybery[s.kluc] = v;
+  }
+  return Z;
+}
+// Vývoj ukazovateľov po reportoch: riadok = dlaždica zapnutej snímky (rovnaká
+// definícia len raz), stĺpec = bod; posledný stĺpec je tento report.
+function repStatVyvoj(M, S, body, stavKuDnu){
+  const riadky = [], videne = new Set(), bunka = u => ({ cislo: u.cislo, text: u.hodnota });
+  for (const s of repStatZapnuteSnimky(S)) for (const d of (s.dlazdice || []).slice(0, 5)) {
+    const def = repStatDlazdicaDef(s, d), k = repStatDefKluc(def);
+    if (videne.has(k)) continue;
+    videne.add(k);
+    const u = repStatUkazovatel(M, def);
+    riadky.push({ snimka: s.kluc, snimkaNazov: s.nazov || "", popis: u.popis, typ: def.typ || "sucet", tabulka: def.tabulka || "", hodnoty: body.map(b => bunka(repStatUkazovatel(b.model, def))).concat([bunka(u)]) });
+  }
+  return { body: body.map(b => ({ stavKuDnu: b.stavKuDnu, rez: b.rez, popis: b.popis, pred: !!b.pred })).concat([{ stavKuDnu: stavKuDnu || M.rez, rez: M.rez, popis: "tento report", teraz: true }]), riadky };
+}
+function repStatKontrolyZmien(M, Z){
+  const K = [], p = Z.pred, h = k => "„" + M.tabulky[k].harok + "“", kedy = "report k " + repDMR(p.stavKuDnu);
+  if (p.tenIsty) K.push({ uroven: "info", kod: "POROVNANIE_TEN_ISTY", text: "Štatistiky čítajú ten istý vstup ako " + kedy + " — nový súbor medzitým neprišiel. Zmeny vznikajú len posunom „Dáta do“; tabuľky bez času sú bez zmeny." });
+  for (const [k, n] of Object.entries(Z.neporovna)) {
+    if (n.dovod === "nova") K.push({ uroven: "info", kod: "POROVNANIE_NOVA", text: h(k) + ": " + kedy + " túto tabuľku nemal — zmeny sa pri nej neukazujú." });
+    else K.push({ uroven: "upozornenie", kod: "POROVNANIE_ROZSAH", text: h(k) + ": " + kedy + " mal dáta od " + repDMR(n.odPred) + ", tento ich má od " + repDMR(n.od) + " — rozdiel súčtov nie je prírastok medzi reportmi, zmeny sa pri nej neukazujú." });
+  }
+  for (const [k, o] of Object.entries(Z.spatne)) {
+    const tyz = repStatJeTyzden(o[0]), co = o.slice(0, 3).map(x => (tyz ? "týždeň " + repStatObdobiePopis(x) : repDM(x))).join(", ") + (o.length > 3 ? ", …" : "");
+    K.push({ uroven: "info", kod: "SPATNA_ZMENA", text: h(k) + ": " + o.length + " " + (tyz ? repSk(o.length, "týždeň", "týždne", "týždňov") : repSk(o.length, "deň", "dni", "dní")) + " (" + co + "), " + repSk(o.length, "ktorý", "ktoré", "ktoré") + " mal už " + kedy + ", " + repSk(o.length, "má", "majú", "má") + " v novom súbore iné čísla — zmena súčtu preto nie je len prírastok nových dní." });
+  }
+  return K;
 }
 
 // ── R18.9 Layout: grafy z obdĺžnikov a textu (náhľad = PPTX = PDF) ──
@@ -7603,7 +7824,7 @@ REP_LAYOUTY.statTabulka = function(s, view, T){
     if (strana === 1 && s.dlazdice.length) { repDlazdice(A, T, s.dlazdice, y, 0.85, view.farby); y += 1.02; }
     y += 0.08;
     const zvysok = tab.riadky.length - od, rh10 = 10 * 1.2 / 72 + 0.1, naJeden = Math.floor((REP_STAT_DOLE - y) / rh10) - 1;
-    if (zvysok <= naJeden) od = repStatKresliTabulku(A, T, REP_L, y, REP_CW, tab, od, REP_STAT_DOLE, 10).dalsi;
+    if (zvysok <= naJeden || tab.jedenStlpec) od = repStatKresliTabulku(A, T, REP_L, y, REP_CW, tab, od, REP_STAT_DOLE, 10).dalsi;
     else {
       // dva stĺpce vedľa seba; keď sa zvyšok zmestí na stranu, rozdelí sa na polovice
       const w = (REP_CW - 0.3) / 2, rh9 = 9 * 1.2 / 72 + 0.1, kap = Math.floor((REP_STAT_DOLE - y) / rh9) - 1;
@@ -7642,10 +7863,12 @@ REP_LAYOUTY.statRebricek = function(s, view, T){
 function repStatXlsxHarky(X, stat, view){
   const M = stat.model, u = [], d = [], c = [];
   for (const s of view.snimky.filter(x => x.balik === "statistiky")) {
-    for (const k of s.dlazdice || []) u.push([s.nazov, "ukazovateľ", k.popis, k.cislo == null ? k.hodnota : k.cislo, k.sub || ""]);
-    for (const p of (s.graf && s.graf.pruhy) || []) u.push([s.nazov, "rebríček", p.nazov, p.v, p.pct == null ? "" : repXlsxPct(p.pct)]);
-    if (s.komentar && s.komentar.text) u.push([s.nazov, s.komentar.zdroj === "auto" ? "komentár (automatický)" : "komentár", s.komentar.text, "", ""]);
+    for (const k of s.dlazdice || []) u.push([s.nazov, "ukazovateľ", k.popis, k.cislo == null ? k.hodnota : k.cislo, k.sub || "", k.pred == null ? "" : k.pred, k.delta == null ? "" : k.delta]);
+    for (const p of (s.graf && s.graf.pruhy) || []) u.push([s.nazov, "rebríček", p.nazov, p.v, p.pct == null ? "" : repXlsxPct(p.pct), p.d == null || p.nove ? "" : p.v - p.d, p.d == null ? "" : p.d]);
+    if (s.komentar && s.komentar.text) u.push([s.nazov, s.komentar.zdroj === "auto" ? "komentár (automatický)" : "komentár", s.komentar.text, "", "", "", ""]);
   }
+  const maZmeny = !!stat.zmeny, vyvoj = [];
+  if (stat.trend) for (const r of stat.trend.riadky) vyvoj.push([r.snimkaNazov, r.popis].concat(r.hodnoty.map(h => (h.cislo == null ? h.text : h.cislo))));
   const pouzite = repStatPouziteTabulky(stat.nastavenie);
   for (const T of Object.values(M.tabulky)) {
     if (!pouzite.has(T.kluc)) continue;
@@ -7660,9 +7883,10 @@ function repStatXlsxHarky(X, stat, view){
       }
     }
   }
-  return [["Štatistiky", repXlsxHarok(X, ["Snímka", "Druh", "Ukazovateľ", "Hodnota", "Poznámka"], u, [34, 16, 46, 16, 44])],
+  const harky = stat.trend ? [["Štat. vývoj", repXlsxHarok(X, ["Snímka", "Ukazovateľ"].concat(stat.trend.body.map(b => (b.teraz ? "Tento report (" + repDMR(b.stavKuDnu) + ")" : "Report k " + repDMR(b.stavKuDnu)))), vyvoj, [34, 40].concat(stat.trend.body.map(() => 20)))]] : [];
+  return [["Štatistiky", repXlsxHarok(X, ["Snímka", "Druh", "Ukazovateľ", "Hodnota", "Poznámka"].concat(maZmeny ? ["Minule (" + repDMR(stat.zmeny.pred.stavKuDnu) + ")", "Zmena"] : []), maZmeny ? u : u.map(r => r.slice(0, 5)), [34, 16, 46, 16, 44].concat(maZmeny ? [18, 12] : []))],
     ["Štat. položky", repXlsxHarok(X, ["Tabuľka", "Skupina", "Položka", "Miera", "Hodnota", "Dáta od", "Dáta do"], d, [22, 26, 46, 26, 12, 12, 12])],
-    ["Štat. v čase", repXlsxHarok(X, ["Tabuľka", "Miera", "Obdobie", "Od", "Do", "Úplnosť", "Hodnota"], c.slice(0, 30000), [22, 30, 14, 12, 12, 10, 12])]];
+    ["Štat. v čase", repXlsxHarok(X, ["Tabuľka", "Miera", "Obdobie", "Od", "Do", "Úplnosť", "Hodnota"], c.slice(0, 30000), [22, 30, 14, 12, 12, 10, 12])]].concat(harky);
 }
 
 // ── R18.11 Obrazovky: import, nastavenie v profile, kontrola, úsudok ──
