@@ -7680,7 +7680,9 @@ function repStatZmeny(M, S, bod){
   for (const s of repStatZapnuteSnimky(S)) {
     Z.dlazdice[s.kluc] = (s.dlazdice || []).slice(0, 5).map(d => {
       const def = repStatDlazdicaDef(s, d);
-      return !M.tabulky[def.tabulka] || Z.neporovna[def.tabulka] ? null : repStatDelta(def.typ || "sucet", repStatUkazovatel(M, def).cislo, repStatUkazovatel(P, def).cislo);
+      // „posledný týždeň“ nesie vlastné porovnanie s predošlým týždňom — druhé číslo zmeny
+      // (iný týždeň minulého reportu) by na dlaždici miatlo; obe hodnoty ukazuje strana Vývoj
+      return !M.tabulky[def.tabulka] || Z.neporovna[def.tabulka] || def.typ === "posledny" ? null : repStatDelta(def.typ || "sucet", repStatUkazovatel(M, def).cislo, repStatUkazovatel(P, def).cislo);
     });
     const v = {};
     if (M.tabulky[s.tabulka]) v.hlavny = repStatZmenyVyberu(M, P, { tabulka: s.tabulka, miery: s.miery });
