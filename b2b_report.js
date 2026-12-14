@@ -1990,6 +1990,12 @@ function repNastavenieHtml(pis){
   if (!P) return '<div class="card" style="padding:12px 14px"><b>Profil programu ešte nie je nastavený</b><div class="csub" style="margin:4px 0 6px">' + (repPosledny("plan") ? "Nástroj navrhne oblasti, fázy a dlaždice z plánu; vy ich potvrdíte." : repPosledny("stat") ? "Program nemá plán — report pôjde len zo štatistík. Nástroj navrhne snímky zo súborov." : "Najprv nahrajte plán z MS Project alebo štatistické dáta (záložka Reporty alebo Vstupy a registre).") + "</div>" +
     (repPosledny("plan") ? '<button class="aabtn pri" onclick="repOtvorProfil()">Navrhnúť profil z plánu</button>' : repPosledny("stat") ? '<button class="aabtn pri" onclick="repOtvorProfil()">Nastaviť štatistiky</button>' : "") + "</div>";
   const obl = (P.oblasti || []).filter(o => o.zobrazit !== false).length, B = P.baseline;
+  if (P.bezPlanu) {                                                    // program bez plánu: oblasti, fázy ani baseline nemá
+    const sn = (((P.statistiky || {}).snimky) || []).filter(x => x.zap !== false).length;
+    return '<div class="card" style="padding:12px 14px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b>Profil programu</b><button class="aabtn' + (pis ? " pri" : "") + '" onclick="repOtvorProfil()">' + (pis ? "Upraviť profil" : "Zobraziť profil") + "</button></div>" +
+      '<div class="csub" style="margin:4px 0 0">Program bez plánu — reporty len zo štatistík · ' + (P.statistiky ? sn + " " + (sn === 1 ? "snímka" : sn >= 2 && sn <= 4 ? "snímky" : "snímok") + " štatistík" : "štatistiky podľa automatického návrhu zo súborov") + (P.tema && REP_TEMY[P.tema] ? " · téma " + esc(REP_TEMY[P.tema].nazov) : "") + "</div>" +
+      '<div class="csub" style="margin:4px 0 0">Profil platí pre každý report programu: názov, téma a nastavenie štatistík. Oblasti, fázy a baseline pribudnú, keď nahráte plán z MS Project.</div></div>';
+  }
   return '<div class="card" style="padding:12px 14px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><b>Profil programu</b><button class="aabtn' + (pis ? " pri" : "") + '" onclick="repOtvorProfil()">' + (pis ? "Upraviť profil" : "Zobraziť profil") + "</button></div>" +
     '<div class="csub" style="margin:4px 0 0">' + (P.bezPlanu ? "Program bez plánu — reporty len zo štatistík · " : "") + esc(REP_SABLONY[(P.sablona && P.sablona.typ) || "standard"] || "Programová roadmapa") + (repSablonaNazov(P) ? " „" + esc(repSablonaNazov(P)) + "“" : "") + " · " + obl + " oblastí · " +
     ((P.fazy || []).length ? P.fazy.length + " fáz" : "bez fáz (report bez fázových značiek)") + (P.cielovyTermin ? " · cieľ " + esc(repDMR(P.cielovyTermin)) : " · bez cieľového termínu") + (P.tema && REP_TEMY[P.tema] ? " · téma " + esc(REP_TEMY[P.tema].nazov) : "") + "</div>" +
@@ -2918,7 +2924,7 @@ function ensurePptx(){
 // Jeden výstup ako súbor {blob, nazov} — to isté pre stiahnutie aj prílohu e-mailu.
 async function repSubor(druh, K){
   const kon = REP.cyklus.stav === "koncept" && !REP.verziaSnimka;
-  const meno = (REP.program.kod || "report") + "_" + { roadmapa: K.lenStat ? "Statistiky" : repAnJe(REP.profil) ? "Report" : "Roadmapa", qa: "QA", statistiky: "Statistiky", stat_pdf: "Statistiky", pdf: "Report", xlsx: "Data", html: "Report" }[druh] + "_" + REP.cyklus.stav_ku_dnu + (kon ? "_koncept" : "");
+  const meno = (REP.program.kod || "report") + "_" + { roadmapa: K.lenStat ? "Statistiky" : repAnJe(REP.profil) ? "Report" : "Roadmapa", qa: "QA", statistiky: "Statistiky", stat_pdf: "Statistiky", pdf: K.lenStat ? "Statistiky" : "Report", xlsx: "Data", html: K.lenStat ? "Statistiky" : "Report" }[druh] + "_" + REP.cyklus.stav_ku_dnu + (kon ? "_koncept" : "");
   const lay = balik => {
     const L = repLayout(K.view, K.tema, null, balik ? { balik } : {});
     if (L.problemy.length) throw new Error("rozloženie má problémy: " + L.problemy[0]);
@@ -4977,7 +4983,7 @@ async function repImportSubory(files, druh){
 }
 function repDropHtml(){
   return '<div class="rep-drop" id="repDrop" ondragover="event.preventDefault();this.classList.add(\'rep-drop-na\')" ondragleave="this.classList.remove(\'rep-drop-na\')" ondrop="repDrop(event)" onclick="repVyberSubor()">' +
-    "<b>Pretiahnite sem súbory</b> alebo kliknite a vyberte — plán z MS Project (.mpp alebo XML) aj registre (XLSX), aj viac naraz. Druh súboru appka rozpozná.</div>" +
+    (REP.novy && REP.novy.druh === "stat" ? "<b>Pretiahnite sem súbory štatistík</b> alebo kliknite a vyberte — XLSX s počtami po dňoch, týždňoch alebo položkách, aj viac naraz." : "<b>Pretiahnite sem súbory</b> alebo kliknite a vyberte — plán z MS Project (.mpp alebo XML) aj registre (XLSX), aj viac naraz. Druh súboru appka rozpozná.") + "</div>" +
     '<input type="file" id="repDropInput" multiple accept=".xml,.xlsx,.xlsm,.mpp" style="display:none" onchange="repImportSubory(this.files, REP.importDruh)">' + repImportVysledkyHtml();
 }
 function repImportVysledkyHtml(){
@@ -8018,7 +8024,7 @@ function repStatProfilHtml(P, pis){
         '<label style="display:inline-flex;gap:4px;align-items:center;margin:0">najviac pruhov <input type="number" min="3" max="14" value="' + esc(s.max || 12) + '" style="width:60px"' + zam + ' onchange="repStatNastav(\'' + c + "','max',+this.value||12)\"></label>" : "") +
       '<div style="margin-top:4px"><span class="csub" style="margin:0">Dlaždice (najviac 5):</span>' + dl + (pis ? '<button class="aabtn" style="margin-top:2px" onclick="repStatDlazdicaPridaj(' + i + ')">+ dlaždica</button>' : "") + "</div></div></div>";
   }).join("");
-  return hlava + '<label style="display:flex;gap:6px;align-items:center;margin:0 0 6px"><input type="checkbox"' + (S.vHlavnom !== false ? " checked" : "") + zam + ' onchange="repStatNastav(\'\',\'vHlavnom\',this.checked)"> Štatistiky sú aj v hlavnom reporte <span class="csub" style="margin:0">(vlastný súbor Štatistiky sa dá stiahnuť vždy; v reporte sa to dá zmeniť pre jedno obdobie)</span></label>' +
+  return hlava + (P.bezPlanu ? "" : '<label style="display:flex;gap:6px;align-items:center;margin:0 0 6px"><input type="checkbox"' + (S.vHlavnom !== false ? " checked" : "") + zam + ' onchange="repStatNastav(\'\',\'vHlavnom\',this.checked)"> Štatistiky sú aj v hlavnom reporte <span class="csub" style="margin:0">(vlastný súbor Štatistiky sa dá stiahnuť vždy; v reporte sa to dá zmeniť pre jedno obdobie)</span></label>') +
     '<datalist id="repStatSkupiny">' + skupiny.map(g => '<option value="' + esc(g) + '">').join("") + "</datalist>" +
     '<details style="margin:4px 0"><summary><b>Číselník položiek</b> <span class="csub" style="margin:0">' + (S.ciselnik || []).length + " položiek · " + skupiny.length + " skupín — krátky názov ide do snímok, rovnaký krátky názov zlúči viac položiek do jednej</span></summary>" +
     (cis ? '<div style="overflow-x:auto"><table style="width:100%"><tr class="csub"><th>Názov v súbore</th><th>Krátky názov</th><th>Skupina</th><th>Poradie</th></tr>' + cis + "</table></div>" : '<div class="csub">Súbory nemajú položky.</div>') + "</details>" +
