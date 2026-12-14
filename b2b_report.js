@@ -6920,7 +6920,7 @@ function repVstupOknoKresli(){
 }
 
 // ═══════════════════════════════════════════════════════════════
-//  R18 — Štatistiky (NAVRH_B2B_REPORTING §35, spec 159.25)
+//  R18 — Štatistiky (NAVRH_B2B_REPORTING §29, spec 159.24)
 //
 //  Druh vstupu „stat“: súbory XLSX s počtami (podania, notifikácie, čokoľvek,
 //  čo sa dá spočítať). Nástroj nevie, ČO čísla znamenajú — hárok rozpozná
@@ -7695,6 +7695,11 @@ function repStatMiera(cesta, i, zap){
   o.miery = [...s]; if (!o.miery.length) delete o.miery;
   repPrekresli();
 }
+function repStatMenovatel(cesta, i){
+  const o = repStatObjekt(cesta), m = repStatMieryTabulky(o.tabulka || repStatObjekt(cesta.split(".").slice(0, 2).join(".")).tabulka)[i - 1];
+  if (m == null) delete o.z; else o.z = { miery: [m] };
+  repPrekresli();
+}
 function repStatNavrhni(){
   if (!REP.profilStat) return alert("Program zatiaľ nemá štatistické dáta — nahrajte súbor XLSX v časti Vstupy.");
   REP.profilNavrh.statistiky = repStatNavrh(REP.profilStat, repStatNastavenie(REP.profilNavrh));
@@ -7714,6 +7719,8 @@ function repStatProfilHtml(P, pis){
   const tabOpt = (k, prazdna) => (prazdna ? '<option value="">' + prazdna + "</option>" : "") + T.map(t => '<option value="' + esc(t.kluc) + '"' + (t.kluc === k ? " selected" : "") + ">" + esc(t.harok) + "</option>").join("") + (k && !T.some(t => t.kluc === k) ? '<option value="' + esc(k) + '" selected>' + esc(k) + " — v súboroch nie je</option>" : "");
   const sel = (moz, v) => Object.entries(moz).map(([k, t]) => '<option value="' + k + '"' + (k === v ? " selected" : "") + ">" + esc(t) + "</option>").join("");
   const miery = (cesta, tab, vybrane) => { const M = repStatMieryTabulky(tab); return M.length < 2 ? "" : '<span class="csub" style="margin:0">miery:</span> ' + M.map((m, k) => '<label style="display:inline-flex;gap:3px;align-items:center;margin:0 8px 0 0"><input type="checkbox"' + ((vybrane || []).includes(m) ? " checked" : "") + zam + ' onchange="repStatMiera(\'' + cesta + "'," + k + ',this.checked)">' + esc(m) + "</label>").join("") + '<span class="csub" style="margin:0">(nič = všetky)</span>'; };
+  // Podiel: z čoho sa ráta — z celku tabuľky, alebo z inej miery (úspešnosť: odoslané z prijatých).
+  const menovatel = (cesta, tab, z) => { const M = repStatMieryTabulky(tab), v = repNorm((z && (z.miery || [])[0]) || ""); return M.length < 2 ? "" : '<label style="display:inline-flex;gap:4px;align-items:center;margin:0">z <select aria-label="Podiel z čoho"' + zam + ' onchange="repStatMenovatel(\'' + cesta + '\', this.selectedIndex)"><option>celku tabuľky</option>' + M.map(m => "<option" + (v && repNorm(m) === v ? " selected" : "") + ">" + esc("miery " + m) + "</option>").join("") + "</select></label>"; };
   const skupiny = [...new Set((S.ciselnik || []).map(x => String(x.skupina || "").trim()).filter(Boolean))];
   const cis = (S.ciselnik || []).map((x, i) => '<tr><td class="csub" style="margin:0">' + esc(x.zdroj) + '</td><td><input value="' + esc(x.nazov || "") + '" maxlength="80" style="width:100%"' + zam + ' onchange="repStatNastav(\'ciselnik.' + i + "','nazov',this.value.trim())\"></td>" +
     '<td><input value="' + esc(x.skupina || "") + '" maxlength="60" list="repStatSkupiny" style="width:100%"' + zam + ' onchange="repStatNastav(\'ciselnik.' + i + "','skupina',this.value.trim(),true)\"></td>" +
@@ -7722,8 +7729,8 @@ function repStatProfilHtml(P, pis){
   const snimky = S.snimky.map((s, i) => {
     const c = "snimky." + i;
     const dl = (s.dlazdice || []).map((d, j) => '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:3px 0"><input value="' + esc(d.popis || "") + '" maxlength="60" style="width:200px" aria-label="Popis dlaždice"' + zam + ' onchange="repStatNastav(\'' + c + ".dlazdice." + j + "','popis',this.value.trim())\">" +
-      '<select aria-label="Ukazovateľ"' + zam + ' onchange="repStatNastav(\'' + c + ".dlazdice." + j + "','typ',this.value)\">" + sel(REP_STAT_UKAZ, d.typ || "sucet") + "</select>" +
-      '<select aria-label="Tabuľka dlaždice"' + zam + ' onchange="repStatNastav(\'' + c + ".dlazdice." + j + "','tabulka',this.value,true)\">" + tabOpt(d.tabulka || s.tabulka) + "</select>" + miery(c + ".dlazdice." + j, d.tabulka || s.tabulka, d.miery) +
+      '<select aria-label="Ukazovateľ"' + zam + ' onchange="repStatNastav(\'' + c + ".dlazdice." + j + "','typ',this.value,true)\">" + sel(REP_STAT_UKAZ, d.typ || "sucet") + "</select>" +
+      '<select aria-label="Tabuľka dlaždice"' + zam + ' onchange="repStatNastav(\'' + c + ".dlazdice." + j + "','tabulka',this.value,true)\">" + tabOpt(d.tabulka || s.tabulka) + "</select>" + miery(c + ".dlazdice." + j, d.tabulka || s.tabulka, d.miery) + (d.typ === "podiel" ? menovatel(c + ".dlazdice." + j, d.tabulka || s.tabulka, d.z) : "") +
       (pis ? '<button class="aabtn" title="Odobrať dlaždicu" onclick="repStatDlazdicaOdober(' + i + "," + j + ')">✕</button>' : "") + "</div>").join("");
     return '<div style="border-top:1px solid var(--line);padding:8px 0"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
       '<input type="checkbox" title="Snímka je v reporte"' + (s.zap !== false ? " checked" : "") + zam + ' onchange="repStatNastav(\'' + c + "','zap',this.checked)\">" +
@@ -7754,8 +7761,8 @@ function repStatKontrolaHtml(K){
   const pouzite = repStatPouziteTabulky(S.nastavenie), T = Object.values(S.model.tabulky).filter(t => pouzite.has(t.kluc));
   const nalezy = S.kontroly.filter(k => k.uroven !== "info").length;
   const riadok = k => '<div style="padding:4px 0;border-top:1px solid var(--line)"><span style="color:' + (k.uroven === "chyba" ? "var(--neg)" : k.uroven === "upozornenie" ? "var(--warn,#b7791f)" : "var(--muted)") + '">' + (k.uroven === "chyba" ? "✗" : k.uroven === "upozornenie" ? "!" : "i") + "</span> " + esc(k.text) + "</div>";
-  return '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Štatistiky — ' + nalezy + " " + repSk(nalezy, "upozornenie", "upozornenia", "upozornení") + '</b><div class="csub" style="margin:2px 0 4px">Dáta do ' + esc(repDMR(S.rez)) + " · " +
-    (T.length ? esc(T.map(t => t.harok + ": " + repSuma(t.spolu) + (t.dataDo ? " do " + repDM(t.dataDo) : "")).join(" · ")) : "žiadna snímka nepoužíva tabuľku zo súborov") + ". Súčty report ráta z riadkov, súčtové riadky súboru len porovnáva.</div>" +
+  return '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Štatistiky — ' + nalezy + " " + repSk(nalezy, "upozornenie", "upozornenia", "upozornení") + '</b><div class="csub" style="margin:2px 0 4px">Súčty report ráta z riadkov, súčtové riadky súboru s nimi len porovná. Dáta do ' + esc(repDMR(S.rez)) + " — " +
+    (T.length ? esc(T.map(t => t.harok + ": " + (t.tvar === "dni" && t.miery.length >= 2 ? t.miery.length + " " + repSk(t.miery.length, "miera", "miery", "mier") : repSuma(t.spolu)) + (t.dataDo && t.dataDo !== S.rez ? " (do " + repDMR(t.dataDo) + ")" : "")).join(" · ")) : "žiadna snímka nepoužíva tabuľku zo súborov") + "</div>" +
     (S.kontroly.map(riadok).join("") || '<div class="csub">Bez nálezov.</div>') + "</div>";
 }
 function repStatUsudok(){ const u = REP.cyklusObsah.usudok = REP.cyklusObsah.usudok || {}; return u.stat = u.stat || {}; }
