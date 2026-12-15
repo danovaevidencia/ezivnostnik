@@ -1972,9 +1972,9 @@ function repVstupyTabHtml(pis){
     const v = repPosledny(d);
     return '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);align-items:center;flex-wrap:wrap"' +
       (pis ? ' ondragover="event.preventDefault()" ondrop="event.preventDefault();repImportSubory(event.dataTransfer.files,\'' + d + '\')"' : "") + '>' +
-      '<div style="min-width:220px;flex:1"><b>' + esc(REP_DRUHY[d]) + '</b><div class="csub" style="margin:0">' + (v ? esc(repZdrojVerzie(v)) + " · " + esc(String(v.nahrane || "").slice(0, 10)) + " · " + esc(repProtokolText(v)) : "zatiaľ nenahraté") + '</div>' + repHistoriaHtml(d) + '</div>' +
+      '<div style="min-width:220px;flex:1"><b>' + esc(REP_DRUHY[d]) + '</b><div class="csub" style="margin:0">' + (v ? esc(repZdrojVerzie(v)) + " · " + esc(String(v.nahrane || "").slice(0, 10)) + " · " + esc(repProtokolText(v)) : "zatiaľ nenahraté") + '</div>' + (d === "stat" ? repStatSuboryHtml(v) : "") + repHistoriaHtml(d) + '</div>' +
       '<div style="display:flex;gap:6px">' + sablona(d) + (v && REP_REG_UPRAVITELNE.includes(d) ? '<button class="aabtn" onclick="repRegOtvor(\'' + d + '\')">' + (pis && !repJeUzky() ? "Upraviť" : "Zobraziť") + "</button>" : "") +
-      (pis ? '<label class="aabtn" style="cursor:pointer">' + (v ? "Nahrať novší" : "Nahrať") + '<input type="file" accept="' + (d === "plan" ? ".mpp,.xml" : ".xlsx,.xlsm") + '"' + (d === "stat" ? " multiple" : "") + ' style="display:none" onchange="' + (d === "stat" ? "repImportSubory(this.files,\'stat\');this.value=\'\'" : "repImport(\'" + d + "\', this)") + '"></label>' : "") + '</div></div>';
+      (pis ? '<label class="aabtn" style="cursor:pointer">' + repNahratText(d, !!v) + '<input type="file" accept="' + (d === "plan" ? ".mpp,.xml" : ".xlsx,.xlsm") + '"' + (d === "stat" ? " multiple" : "") + ' style="display:none" onchange="' + (d === "stat" ? "repImportSubory(this.files,\'stat\');this.value=\'\'" : "repImport(\'" + d + "\', this)") + '"></label>' : "") + '</div></div>';
   }).join("");
   const rz = REP.registre.zistenia, zr = rz ? rz.obsah.riadky.filter(z => z.stav !== "zrusene") : [];
   const registerHtml = '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--line);align-items:center;flex-wrap:wrap">' +
@@ -2050,6 +2050,8 @@ async function repImportSubor(druh, f, volby){
       if (!r.tabulky.length) { REP.pracuje = ""; repPrekresli(); const t = "v súbore sa nenašla tabuľka s počtami" + (r.preskocene[0] ? " (" + r.preskocene[0].harok + ": " + r.preskocene[0].dovod + ")" : ""); if (!volby.davka) alert("Štatistické dáta: " + t + "."); return { stav: "chyba", druh, text: "nenahraté — " + t }; }
       const zl = repStatZluc(await repStatPredosly(), r);
       protokol = repStatProtokol(r, zl, f.name); obsah = { schema: 1, tabulky: zl.tabulky };
+      const kol = repStatKolizia(zl, f.name, volby.davkaSubory);
+      if (kol.length) protokol.kolizia = kol;
     } else {
       const X = await ensureXLSX();
       const r = repRegisterZXlsx(X, u8.buffer, druh);
@@ -2275,9 +2277,9 @@ function repNovyDalejHtml(){
     const cip = !v || !Vp ? "" : rovnaky ? '<span class="rep-vcip rep-vcip-stary">nezmenený</span>' : '<span class="rep-vcip rep-vcip-novy">nový</span>';
     if (rovnaky) stare.push(REP_DRUH_KRATKO[d]);
     return '<tr><th scope="row"><b>' + esc(REP_DRUH_KRATKO[d]) + "</b>" + (d === "plan" ? '<div class="csub" style="margin:0">MS Project</div>' : d === "register" ? '<div class="csub" style="margin:0">požiadavky, riziká, body</div>' : d === "md" ? '<div class="csub" style="margin:0">mesiace × oblasti × experti</div>' : d === "stat" ? '<div class="csub" style="margin:0">počty v čase a po položkách, aj viac súborov</div>' : "") + "</th>" +
-      "<td>" + (moz ? '<select aria-label="' + esc(REP_DRUH_KRATKO[d]) + ' pre nový report" onchange="repNovyVstup(\'' + d + '\', this.value)">' + repVstupMoznostiHtml(d, id, d !== "plan" && !ls) + "</select>" : '<span class="csub" style="margin:0">— program ho zatiaľ nemá</span>') +
+      "<td>" + (moz ? '<select aria-label="' + esc(REP_DRUH_KRATKO[d]) + ' pre nový report" onchange="repNovyVstup(\'' + d + '\', this.value)">' + repVstupMoznostiHtml(d, id, d !== "plan" && !ls) + "</select>" : '<span class="csub" style="margin:0">— program ho zatiaľ nemá</span>') + (d === "stat" ? repStatSuboryHtml(v) : "") +
       "</td><td>" + cip + "</td>" +
-      '<td style="text-align:right">' + (pis ? '<button class="aabtn" onclick="repVyberSubor(\'' + d + '\')">' + (moz ? "Nahrať novší" : "Nahrať") + "</button>" : "") + "</td></tr>";
+      '<td style="text-align:right">' + (pis ? '<button class="aabtn" onclick="repVyberSubor(\'' + d + '\')">' + repNahratText(d, moz) + "</button>" : "") + "</td></tr>";
   }).join("");
   const rz = REP.registre.zistenia, zr = rz && rz.obsah ? rz.obsah.riadky.filter(z => z.stav !== "zrusene") : [];
   h += '<section class="card rep-novy-sek" aria-labelledby="repNovyH2"><div class="rep-novy-h"><span class="rep-krok-c" aria-hidden="true">2</span><h3 id="repNovyH2">Súbory</h3></div>' +
@@ -2568,8 +2570,8 @@ function repCyklusSuboryHtml(pis){
   const vyber = pis ? '<div class="card" style="padding:10px 14px"><div class="csub" style="margin:0 0 6px">Iná verzia zo zoznamu alebo novší súbor sa v reporte použije hneď; zmenu potvrďte tlačidlom <b>Uložiť</b>. Register zistení sa vedie v appke — report berie jeho aktuálny stav a uzavretie ho zamkne do snímky.</div>' +
     '<div style="overflow-x:auto"><table class="rep-tab-obd rep-tab-novy"><tbody>' + (repJeLenStat(REP.cyklusObsah) ? ["stat"] : repDruhyVstupov()).map(d => {
       const moz = REP.vstupy.some(x => x.druh === d);
-      return '<tr><th scope="row"><b>' + esc(REP_DRUH_KRATKO[d]) + "</b></th><td>" + (moz ? '<select aria-label="' + esc(REP_DRUH_KRATKO[d]) + ' v tomto reporte" onchange="repVyberVstup(\'' + d + '\', this.value)">' + repVstupMoznostiHtml(d, V[d], d !== "plan" && !repJeLenStat(REP.cyklusObsah)) + "</select>" : '<span class="csub" style="margin:0">— program ho zatiaľ nemá</span>') + "</td>" +
-        '<td style="text-align:right"><button class="aabtn" onclick="repVyberSubor(\'' + d + '\')">' + (moz ? "Nahrať novší" : "Nahrať") + "</button></td></tr>";
+      return '<tr><th scope="row"><b>' + esc(REP_DRUH_KRATKO[d]) + "</b></th><td>" + (moz ? '<select aria-label="' + esc(REP_DRUH_KRATKO[d]) + ' v tomto reporte" onchange="repVyberVstup(\'' + d + '\', this.value)">' + repVstupMoznostiHtml(d, V[d], d !== "plan" && !repJeLenStat(REP.cyklusObsah)) + "</select>" : '<span class="csub" style="margin:0">— program ho zatiaľ nemá</span>') + (d === "stat" ? repStatSuboryHtml(REP.vstupy.find(x => x.id === V[d])) : "") + "</td>" +
+        '<td style="text-align:right"><button class="aabtn" onclick="repVyberSubor(\'' + d + '\')">' + repNahratText(d, moz) + "</button></td></tr>";
     }).join("") + "</tbody></table></div>" + repSuborInputHtml() + "</div>" : "";
   return repCyklusPanelHtml("Súbory reportu", vyber + (repVstupyPouziteHtml() || '<div class="csub">Report zatiaľ nemá súbory.</div>'));
 }
@@ -4901,7 +4903,7 @@ function repStyl(){
 const REP_ST_ZNAK = { ok: "✓", pozor: "⚠", chyba: "✗", treba: "○", volitelne: "–" };
 function repProtokolProblemy(p){
   p = p || {}; const dt = p.datumy || {};
-  if (p.stat) return p.nesedi || 0;
+  if (p.stat) return (p.nesedi || 0) + (p.kolizia || []).length;
   return (p.duplicitneId || []).length + (p.chybajucePovinne || []).length + (dt.americke || 0) + (dt.bezRoka || 0) + (dt.neplatne || 0) + (p.prazdnyStav || 0);
 }
 // Cyklus: rad čipov nad krokmi (koncept); čip otvorí krok.
@@ -4968,12 +4970,13 @@ function repDrop(e){
 async function repImportSubory(files, druh){
   const zoz = [...(files || [])]; REP.importDruh = null;
   if (!zoz.length) return;
-  const vysl = [];
+  const vysl = [], davkaSubory = [];
   for (const f of zoz) {
     try {
       const d = druh || await repRozpoznajSubor(f);
       if (!d) { vysl.push({ nazov: f.name, stav: "chyba", text: "nerozpoznaný — plán ako .mpp alebo XML z MS Project, registre ako XLSX (pomôže Šablóna)" }); continue; }
-      vysl.push(Object.assign({ nazov: f.name }, await repImportSubor(d, f, { davka: true })));
+      vysl.push(Object.assign({ nazov: f.name }, await repImportSubor(d, f, { davka: true, davkaSubory: davkaSubory.slice() })));
+      if (d === "stat") davkaSubory.push(f.name);
     } catch (e) { console.error("Reporting: import " + f.name, e); vysl.push({ nazov: f.name, stav: "chyba", text: (e && e.message) || String(e) }); }
   }
   REP.importVysledky = vysl;
@@ -5385,7 +5388,7 @@ function repCasText(ts){
 }
 // Meno podľa používateľa (vstupy a registre nesú user id) aj podľa osoby (zistenia).
 function repKtoMeno(id){ const o = ((typeof B2B !== "undefined" && B2B.d && B2B.d.osoby) || []).find(x => x.user_id === id || x.id === id); return o ? o.meno || "" : ""; }
-function repZdrojVerzie(v){ const p = v.protokol || {}; return p.zdroj === "aplikacia" ? "úprava v appke" : p.zdroj === "obnova" ? "obnovená staršia verzia" : (v.nazov_suboru || "import"); }
+function repZdrojVerzie(v){ const p = v.protokol || {}; if (v.druh === "stat" && !p.zdroj) return repStatZdrojText(v); return p.zdroj === "aplikacia" ? "úprava v appke" : p.zdroj === "obnova" ? "obnovená staršia verzia" : (v.nazov_suboru || "import"); }
 
 // Uloženie verzie (úprava aj obnova): výťah + protokol ako pri importe, súbor = XLSX z mriežky.
 async function repUlozVerziuRegistra(M, extra, nazov){
@@ -6988,7 +6991,8 @@ function repVstupyPouziteHtml(){
     const v = id && REP.vstupy.find(x => x.id === id);
     if (!v) return "";
     return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid var(--line)"><div style="min-width:0"><b>' + esc(popis) + '</b><div class="csub" style="margin:0">' +
-      esc(v.nazov_suboru) + " · nahraté " + esc(repCasText(v.nahrane)) + (repKtoMeno(v.nahral) ? " · " + esc(repKtoMeno(v.nahral)) : "") + " · " + esc(repProtokolText(v)) + '</div></div>' +
+      esc(v.druh === "stat" ? repZdrojVerzie(v) : v.nazov_suboru) + " · nahraté " + esc(repCasText(v.nahrane)) + (repKtoMeno(v.nahral) ? " · " + esc(repKtoMeno(v.nahral)) : "") + " · " + esc(repProtokolText(v)) +
+      (v.druh === "stat" && repStatSuboryVstupu(v).subory.length > 1 ? " · ⬇ stiahne naposledy nahratý súbor, staršie sú v histórii vstupu" : "") + '</div></div>' +
       '<div style="display:flex;gap:6px;align-items:center"><button class="aabtn" onclick="repVstupZobraz(\'' + esc(v.id) + '\')">Zobraziť</button>' +
       (v.povodny_velkost ? '<button class="aabtn" onclick="repStiahniPovodny(\'' + esc(v.id) + '\')">⬇ súbor</button>' : '<span class="csub" style="margin:0">pôvodný súbor nie je uložený</span>') + '</div></div>';
   };
@@ -7277,13 +7281,56 @@ function repStatZluc(pred, novy){
   }
   return { schema: 1, tabulky: T, nahradene, pridane };
 }
+// Hárok s rovnakým názvom v dvoch súboroch TEJ ISTEJ dávky: druhý by prvý ticho nahradil.
+// (Rovnomenný hárok z minulého nahratia je zámer — novšia verzia toho istého súboru.)
+function repStatKolizia(zlucene, subor, davkaSubory){
+  const D = davkaSubory || [];
+  return (zlucene.nahradene || []).filter(n => n.subor && n.subor !== subor && D.includes(n.subor)).map(n => ({ harok: n.harok, subor: n.subor }));
+}
 function repStatTabulkaPocty(t){
   const pol = new Set(t.rady.map(r => r.p).filter(Boolean)), mier = new Set(t.rady.map(r => r.m).filter(Boolean));
   return { kluc: t.kluc, harok: t.harok, subor: t.subor, tvar: t.tvar, poloziek: pol.size, mier: mier.size, obdobi: t.obdobia.length, od: t.od, do: t.do, nesedi: (t.suctyNesedia || []).length };
 }
 function repStatProtokol(vysl, zlucene, subor){
-  return { stat: true, subor: subor || "", tabulky: vysl.tabulky.map(repStatTabulkaPocty), preskocene: vysl.preskocene.slice(0, 20), spolu: zlucene.tabulky.length,
+  return { stat: true, subor: subor || "", tabulky: vysl.tabulky.map(repStatTabulkaPocty), preskocene: vysl.preskocene.slice(0, 20), spolu: zlucene.tabulky.length, subory: repStatSubory(zlucene.tabulky),
     nahradene: zlucene.nahradene.length, pridane: zlucene.pridane.length, nesedi: vysl.tabulky.reduce((a, t) => a + (t.suctyNesedia || []).length, 0) };
+}
+// Vstup štatistík tvoria všetky nahraté súbory spolu (viac súborov = jeden vstup).
+// Zoznam súborov a ich hárkov v poradí, v akom do vstupu prišli.
+function repStatSubory(tabulky){
+  const S = [];
+  for (const t of tabulky || []) {
+    const n = t.subor || "";
+    let x = S.find(y => y.subor === n);
+    if (!x) S.push(x = { subor: n, harky: [] });
+    x.harky.push(t.harok || t.kluc || "");
+  }
+  return S;
+}
+// Súbory verzie vstupu: z protokolu (od XF), inak z načítaného výťahu, inak len
+// posledný súbor — starší protokol ostatné nepozná (uplne = false).
+function repStatSuboryVstupu(v){
+  const p = (v && v.protokol) || {}, o = v && REP.plany && REP.plany[v.id];
+  if (Array.isArray(p.subory) && p.subory.length) return { subory: p.subory, uplne: true };
+  if (o && Array.isArray(o.tabulky) && o.tabulky.length) return { subory: repStatSubory(o.tabulky), uplne: true };
+  const T = p.tabulky || [];
+  return { subory: [{ subor: p.subor || (v && v.nazov_suboru) || "", harky: T.map(t => t.harok) }], uplne: !(p.spolu > T.length) };
+}
+// Názov verzie vstupu: jeden súbor menom, viac súborov vymenované — nie len posledný nahratý.
+function repStatZdrojText(v){
+  const S = repStatSuboryVstupu(v), n = S.subory.length;
+  if (n > 1) return n + " " + repSk(n, "súbor", "súbory", "súborov") + ": " + S.subory.map(x => x.subor).join(" + ");
+  return (S.subory[0] && S.subory[0].subor || (v && v.nazov_suboru) || "import") + (S.uplne ? "" : " + staršie súbory");
+}
+// Text tlačidla pri vstupe: štatistiky sa nahrávaním dopĺňajú, ostatné vstupy sa nahrádzajú novšou verziou.
+function repNahratText(druh, ma){ return !ma ? "Nahrať" : druh === "stat" ? "Pridať alebo vymeniť súbor" : "Nahrať novší"; }
+// Pod vstupom štatistík: z ktorých súborov sa skladá a že ďalší súbor sa pridáva, nie nahrádza.
+function repStatSuboryHtml(v){
+  if (!v) return '<div class="csub rep-stat-subory" style="margin:2px 0 0">Súborov môže byť viac (napr. každá oblasť štatistík zvlášť) — vyberte ich naraz alebo nahrajte jeden po druhom tým istým tlačidlom. Spoja sa do jedného vstupu.</div>';
+  const S = repStatSuboryVstupu(v), n = S.subory.length;
+  const zoz = S.subory.map(x => "<b>" + esc(x.subor) + "</b>" + (x.harky && x.harky.length ? " (" + esc(x.harky.join(", ")) + ")" : "")).join(" · ") + (S.uplne ? "" : " · a staršie súbory");
+  return '<div class="csub rep-stat-subory" style="margin:2px 0 0">' + (n > 1 || !S.uplne ? "Vstup tvoria " + (S.uplne ? n + " " + repSk(n, "súbor", "súbory", "súborov") : "viaceré súbory") + ": " : "Vo vstupe je zatiaľ 1 súbor: ") + zoz +
+    ". Ďalší súbor sa k " + (n > 1 || !S.uplne ? "nim" : "nemu") + " <b>pridá</b>, nenahradí " + (n > 1 || !S.uplne ? "ich" : "ho") + "; vymení sa len hárok s rovnakým názvom.</div>";
 }
 const REP_STAT_TVAR = { tyzdne: "po týždňoch", rozmery: "podľa rozmerov", dni: "po dňoch" };
 function repStatTabulkaText(t){
@@ -7299,6 +7346,7 @@ function repStatProtokolText(p){
   if (p.nahradene) k.push(p.nahradene + "× nahradila staršiu");
   if (p.spolu > T.length) k.push("spolu vo vstupe " + p.spolu);
   if (p.nesedi) k.push(p.nesedi + "× nesedí súčet zo súboru");
+  if ((p.kolizia || []).length) k.push("⚠ " + p.kolizia.map(x => "hárok „" + x.harok + "“ je aj v súbore " + x.subor).join("; ") + " — ostal len z tohto súboru; premenujte hárok v jednom z nich a nahrajte oba znova");
   if ((p.preskocene || []).length) k.push("neprečítané hárky: " + p.preskocene.map(x => x.harok).join(", "));
   return k.join(" · ");
 }
