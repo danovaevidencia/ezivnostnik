@@ -7358,7 +7358,7 @@ function repStatProtokolText(p){
 //   vHlavnom  štatistiky idú aj do hlavného reportu (inak len do vlastného súboru)
 // Rovnaký krátky názov zlučuje viac zdrojových položiek do jednej.
 const REP_STAT_TYPY = { prehlad: "Prehľad (dlaždice, graf v čase, tabuľka)", tabulka: "Tabuľka položiek", rebricek: "Rebríček (dlaždice, pruhy, komentár)" };
-const REP_STAT_UKAZ = { sucet: "Súčet", podiel: "Podiel v %", priemer: "Priemer na pracovný deň", posledny: "Posledné úplné obdobie", pocet: "Počet položiek" };
+const REP_STAT_UKAZ = { sucet: "Súčet", podiel: "Podiel v %", priemer: "Priemer na pracovný deň alebo týždeň", posledny: "Posledné úplné obdobie", trend: "Vývoj posledných týždňov v %", pocet: "Počet položiek" };
 function repStatNastavenie(profil){ const S = profil && profil.statistiky; return S && Array.isArray(S.snimky) ? S : null; }
 function repStatCiselnik(S){
   const pol = {}, mie = {};
@@ -7445,9 +7445,24 @@ function repStatPoTyzdnoch(T, hodnoty){
 }
 function repStatRozsahText(T){ return T.od && T.dataDo ? repDM(T.od) + " – " + repDM(T.dataDo) + " " + T.dataDo.slice(0, 4) : T.dataDo ? "do " + repDMR(T.dataDo) : ""; }
 // Jeden ukazovateľ (dlaždica): { popis, hodnota, cislo, sub, akcent }.
+// d.pozn = vlastný text pod číslom (čo číslo znamená); d.aj = ďalšie výbery, ktoré sa
+// k súčtu pripočítajú (tá istá veličina v inej tabuľke).
+const REP_STAT_AKCENT = { sucet: "blue", podiel: "green", priemer: "amber", posledny: "blue", trend: "green", pocet: "textSec" };
+const REP_STAT_TREND_TYZDNOV = 4;
+function repStatUplneTyzdne(T, rady){ return repStatPoTyzdnoch(T, [repStatRadCasu(T, rady)]).filter(b => !b.neuplne); }
+function repStatObdobieSlovom(T){
+  const dm = x => (+x.slice(8, 10)) + ". " + (+x.slice(5, 7)) + ".";
+  return T.od && T.dataDo ? "od " + (T.od.slice(0, 4) === T.dataDo.slice(0, 4) ? dm(T.od) : repDMR(T.od)) + " do " + repDMR(T.dataDo) : T.dataDo ? "do " + repDMR(T.dataDo) : "";
+}
+// spoločné obdobie viacerých tabuliek: od najskoršieho začiatku po najneskoršie „dáta do“
+function repStatRozsahTabuliek(Ts){
+  const od = Ts.map(t => t && t.od).filter(Boolean).sort(), dd = Ts.map(t => t && t.dataDo).filter(Boolean).sort();
+  return { od: od.length === Ts.length ? od[0] : "", dataDo: dd.length ? dd[dd.length - 1] : "" };
+}
+function repStatAj(d){ return (Array.isArray(d && d.aj) ? d.aj : []).filter(x => x && x.tabulka); }
 function repStatUkazovatel(M, d){
   d = d || {};
-  const z = { popis: d.popis || REP_STAT_UKAZ[d.typ] || "Ukazovateľ", hodnota: "—", cislo: null, sub: "", akcent: d.akcent || "blue" };
+  const z = { popis: d.popis || REP_STAT_UKAZ[d.typ] || "Ukazovateľ", hodnota: "—", cislo: null, sub: "", akcent: d.akcent || REP_STAT_AKCENT[d.typ] || "blue" };
   const V = repStatVyber(M, d);
   if (!V) { z.sub = "tabuľka v súboroch nie je"; z.akcent = "textSec"; return z; }
   const T = V.T, s = repStatSucet(V.rady);
@@ -7456,30 +7471,83 @@ function repStatUkazovatel(M, d){
     const Z = repStatVyber(M, Object.assign({ tabulka: d.tabulka }, d.z || {})), c = Z ? repStatSucet(Z.rady) : 0;
     z.cislo = repStatPct(s, c); z.hodnota = repStatPctText(z.cislo); z.sub = repSuma(s) + " z " + repSuma(c);
   } else if (d.typ === "priemer") {
-    if (T.tvar !== "dni") { z.sub = "potrebuje dáta po dňoch"; z.akcent = "textSec"; return z; }
-    const h = repStatRadCasu(T, V.rady); let sum = 0, n = 0;
-    T.obdobia.forEach((o, i) => { if (o >= (T.od || o) && o <= (T.dataDo || o) && repStatJePracovny(o, M.jeSviatok)) { sum += h[i]; n++; } });
-    z.cislo = n ? Math.round(sum / n) : null; z.hodnota = z.cislo == null ? "—" : repSuma(z.cislo); z.sub = n ? "priemer za " + n + " pracovných dní" : "bez pracovných dní v dátach";
+    if (T.tvar === "dni") {
+      const h = repStatRadCasu(T, V.rady); let sum = 0, n = 0;
+      T.obdobia.forEach((o, i) => { if (o >= (T.od || o) && o <= (T.dataDo || o) && repStatJePracovny(o, M.jeSviatok)) { sum += h[i]; n++; } });
+      z.cislo = n ? Math.round(sum / n) : null; z.hodnota = z.cislo == null ? "—" : repSuma(z.cislo); z.sub = n ? "priemer za " + n + " pracovných dní" : "bez pracovných dní v dátach"; z.jednotka = "den";
+    } else if (T.obdobia.length) {                                   // tabuľka po týždňoch: priemer na úplný týždeň
+      const B = repStatUplneTyzdne(T, V.rady);
+      if (!B.length) { z.sub = "žiadny úplný týždeň"; z.akcent = "textSec"; return z; }
+      z.cislo = Math.round(B.reduce((a, b) => a + b.v[0], 0) / B.length); z.hodnota = repSuma(z.cislo); z.sub = "priemer na týždeň za " + B.length + " " + repSk(B.length, "úplný týždeň", "úplné týždne", "úplných týždňov"); z.jednotka = "tyzden";
+    } else { z.sub = "potrebuje dáta v čase"; z.akcent = "textSec"; return z; }
   } else if (d.typ === "posledny") {
     if (!T.obdobia.length) { z.sub = "potrebuje dáta v čase"; z.akcent = "textSec"; return z; }
-    const B = repStatPoTyzdnoch(T, [repStatRadCasu(T, V.rady)]).filter(b => !b.neuplne), a = B[B.length - 1], p = B[B.length - 2];
+    const B = repStatUplneTyzdne(T, V.rady), a = B[B.length - 1], p = B[B.length - 2];
     if (!a) { z.sub = "žiadny úplný týždeň"; z.akcent = "textSec"; return z; }
     z.cislo = a.v[0]; z.hodnota = repSuma(a.v[0]);
     const zm = p && p.v[0] ? Math.round((a.v[0] - p.v[0]) / p.v[0] * 100) : null;
     z.sub = "týždeň " + repStatObdobiePopis(a.o) + (zm == null ? "" : " · " + (zm > 0 ? "+" : zm < 0 ? "−" : "") + Math.abs(zm) + " % oproti týždňu " + repStatObdobiePopis(p.o));
+  } else if (d.typ === "trend") {                                    // vývoj: priemer posledných týždňov oproti rovnako dlhému obdobiu pred nimi
+    const B = T.obdobia.length ? repStatUplneTyzdne(T, V.rady) : [], k = Math.min(REP_STAT_TREND_TYZDNOV, Math.floor(B.length / 2));
+    if (!k) { z.sub = "potrebuje aspoň 2 úplné týždne"; z.akcent = "textSec"; return z; }
+    const pr = a => Math.round(a.reduce((x, b) => x + b.v[0], 0) / a.length), teraz = pr(B.slice(-k)), pred = pr(B.slice(-2 * k, -k));
+    z.cislo = pred ? Math.round((teraz - pred) / pred * 1000) / 10 : null;
+    z.hodnota = z.cislo == null ? "—" : repStatZnamienko(z.cislo, repAnCislo(Math.abs(z.cislo))) + " %";
+    z.tyzdnov = k; z.teraz = teraz; z.predtym = pred;
+    z.sub = repSk(k, "posledný týždeň", "posledné " + k + " týždne", "posledných " + k + " týždňov") + " ⌀ " + repSuma(teraz) + " týždenne, predtým " + repSuma(pred);
+    if (!d.akcent) z.akcent = z.cislo == null ? "textSec" : z.cislo >= 0 ? "green" : "amber";
   } else if (d.typ === "pocet") {
     const n = new Set(V.rady.filter(r => r.spolu > 0 && r.pn).map(r => r.pn)).size, vs = new Set(V.rady.filter(r => r.pn).map(r => r.pn)).size;
     z.cislo = n; z.hodnota = String(n); z.sub = "z " + vs + " " + repSk(vs, "položky", "položiek", "položiek") + " s nenulovou hodnotou";
   } else {
-    z.cislo = s; z.hodnota = repSuma(s);
-    z.sub = repStatRozsahText(T);
+    let spolu = s, n = 1;
+    for (const x of repStatAj(d)) { const X = repStatVyber(M, x); if (X) { spolu += repStatSucet(X.rady); n++; } }
+    z.cislo = spolu; z.hodnota = repSuma(spolu);
+    z.sub = n > 1 ? "spolu z " + n + " tabuliek" + (T.dataDo ? " do " + repDMR(T.dataDo) : "") : (repStatObdobieSlovom(T) ? "spolu " + repStatObdobieSlovom(T) : "");
   }
+  if (d.pozn && String(d.pozn).trim()) z.sub = String(d.pozn).trim();
+  if (d.suhrn) z.suhrn = true;                                       // dlaždica ide aj na stranu Súhrn
   return z;
 }
 
 // ── R18.6 Návrh nastavenia zo súborov ────────────────────────────
-// Z tvaru tabuliek: po týždňoch → prehľad s grafom; s položkami → tabuľka a rebríček.
-// Doterajší číselník ostáva, nové položky sa doplnia na koniec.
+// Z tvaru tabuliek: čo patrí k sebe, ide na jednu snímku. Doterajší číselník
+// ostáva, nové položky sa doplnia na koniec.
+//   · tabuľka po týždňoch + tabuľka tých istých položiek podľa rozmerov (+ denný
+//     rad s tým istým súčtom) = jeden prehľad: spolu, podiely rozmerov, priemer, vývoj
+//   · denný rad s jednou mierou „základ“ a skupinou mier pod spoločnou hlavičkou
+//     = pomer (z koľkých koľko, a ako) + vývoj skupiny po týždňoch
+//   · denný rad bez položiek s tromi a viac mierami = lievik (každá miera oproti prvej)
+// Názov veličiny: z nadpisu nad tabuľkou (text pred prvou číslicou), inak názov hárku.
+function repStatNazovTabulky(t){
+  let n = String((t && t.nadpis) || "").split(/[0-9(]/)[0].split(/\s+/).join(" ").trim();
+  const i = n.toLowerCase().indexOf(" podľa "); if (i > 0) n = n.slice(0, i).trim();
+  while (n && "-–—:,.".includes(n.charAt(n.length - 1))) n = n.slice(0, -1).trim();
+  if (n.length < 3 || n.length > 40) return (t && (t.harok || t.kluc)) || "Štatistiky";
+  return n === n.toUpperCase() ? n.charAt(0) + n.slice(1).toLowerCase() : n;
+}
+function repStatSucetZdroja(t){ return (t.rady || []).reduce((a, r) => a + (Array.isArray(r.h) ? r.h.reduce((x, y) => x + (y || 0), 0) : (r.h || 0)), 0); }
+function repStatPrepojenia(T){
+  const pol = t => new Set(t.rady.map(r => r.p).filter(Boolean).map(repNorm)), mie = t => [...new Set(t.rady.map(r => r.m).filter(Boolean))];
+  const out = {}, obsadene = new Set();
+  for (const w of T) {
+    if (w.tvar !== "tyzdne") continue;
+    const P = pol(w); if (!P.size) continue;
+    const r = T.find(x => x.tvar === "rozmery" && !obsadene.has(x.kluc) && mie(x).length >= 2 && mie(x).length <= 4 && [...P].filter(p => pol(x).has(p)).length >= P.size * 0.8) || null;
+    const s = repStatSucetZdroja(w);
+    const d = T.find(x => x.tvar === "dni" && !obsadene.has(x.kluc) && !pol(x).size && mie(x).length <= 1 && s > 0 && Math.abs(repStatSucetZdroja(x) - s) <= s * 0.02) || null;
+    if (r) obsadene.add(r.kluc); if (d) obsadene.add(d.kluc);
+    out[w.kluc] = { rozmery: r, dni: d };
+  }
+  return { podla: out, obsadene };
+}
+// Miery denného radu: jedna samostatná („základ“) a skupina pod spoločnou hlavičkou („SENT · KSK“).
+function repStatSkupinaMier(mie){
+  const sam = mie.filter(m => !m.includes(" · ")), sk = {};
+  for (const m of mie) if (m.includes(" · ")) { const p = m.split(" · ")[0]; (sk[p] = sk[p] || []).push(m); }
+  const k = Object.keys(sk);
+  return sam.length === 1 && k.length === 1 && sk[k[0]].length >= 2 ? { zaklad: sam[0], casti: sk[k[0]], nazov: k[0] } : null;
+}
 function repStatNavrh(obsah, pred){
   const T = (obsah && obsah.tabulky) || [], S = { vHlavnom: !pred || pred.vHlavnom !== false, ciselnik: ((pred && pred.ciselnik) || []).map(x => Object.assign({}, x)), miery: ((pred && pred.miery) || []).map(x => Object.assign({}, x)), snimky: [] };
   const mam = new Set(S.ciselnik.map(x => repNorm(x.zdroj))), mamM = new Set(S.miery.map(x => repNorm(x.zdroj)));
@@ -7488,21 +7556,49 @@ function repStatNavrh(obsah, pred){
     if (r.m && !mamM.has(repNorm(r.m))) { mamM.add(repNorm(r.m)); S.miery.push({ zdroj: r.m, nazov: r.m }); }
   }
   let n = 0;
-  const kluc = () => "s" + (++n), nazov = t => t.harok || t.kluc;
+  const kluc = () => "s" + (++n), P = repStatPrepojenia(T), kratko = m => (m.includes(" · ") ? m.split(" · ").slice(1).join(" · ") : m);
+  const snimka = x => S.snimky.push(Object.assign({ kluc: kluc(), zap: true }, x));
+  const cas = (t, m1, pri) => [Object.assign({ popis: "Priemer na " + (t.tvar === "dni" ? "pracovný deň" : "týždeň") + pri, typ: "priemer", tabulka: t.kluc }, m1), Object.assign({ popis: "Posledný úplný týždeň" + pri, typ: "posledny", tabulka: t.kluc }, m1), Object.assign({ popis: "Vývoj — posledné týždne" + pri, typ: "trend", tabulka: t.kluc }, m1)];
   for (const t of T) {
-    const pol = new Set(t.rady.map(r => r.p).filter(Boolean)).size, mie = [...new Set(t.rady.map(r => r.m).filter(Boolean))];
+    if (P.obsadene.has(t.kluc)) continue;                             // tabuľka je súčasťou prehľadu inej
+    const pol = new Set(t.rady.map(r => r.p).filter(Boolean)).size, mie = [...new Set(t.rady.map(r => r.m).filter(Boolean))], nz = repStatNazovTabulky(t), L = P.podla[t.kluc];
+    if (L && (L.rozmery || L.dni)) {
+      const R = L.rozmery, D = L.dni, mr = R ? [...new Set(R.rady.map(r => r.m).filter(Boolean))] : [];
+      const dl = [{ popis: nz + " — spolu", typ: "sucet", tabulka: t.kluc, suhrn: true }].concat(mr.slice(0, 2).map((m, i) => ({ popis: "Podiel — " + m, typ: "podiel", tabulka: R.kluc, miery: [m], akcent: "f" + i })))
+        .concat([D ? { popis: "Priemer na pracovný deň", typ: "priemer", tabulka: D.kluc } : { popis: "Priemer na týždeň", typ: "priemer", tabulka: t.kluc }, { popis: "Vývoj — posledné týždne", typ: "trend", tabulka: t.kluc }]);
+      snimka({ typ: "prehlad", nazov: nz + " — prehľad", tabulka: t.kluc, dlazdice: dl.slice(0, 5), graf: R ? { rozdel: R.kluc } : {}, tabulkaVedla: R ? R.kluc : t.kluc });
+      snimka({ typ: "tabulka", nazov: nz + " — podľa položiek", tabulka: R ? R.kluc : t.kluc });
+      continue;
+    }
+    const G = t.tvar === "dni" ? repStatSkupinaMier(mie) : null;
+    if (G) {                                                          // pomer: z koľkých koľko a ako
+      const m1 = { miery: G.casti };
+      snimka({ typ: "rebricek", nazov: nz + " — " + G.zaklad + " a " + G.nazov, tabulka: t.kluc, miery: G.casti, zaklad: [G.zaklad], castiNazov: G.nazov, podla: pol ? "polozky" : "miery", max: 12,
+        dlazdice: [{ popis: G.zaklad, typ: "sucet", tabulka: t.kluc, miery: [G.zaklad] }, { popis: G.nazov + " — spolu", typ: "sucet", tabulka: t.kluc, miery: G.casti }, { popis: "Podiel " + G.nazov, typ: "podiel", tabulka: t.kluc, miery: G.casti, z: { miery: [G.zaklad] }, suhrn: true }]
+          .concat(G.casti.slice(0, 2).map((m, i) => ({ popis: G.nazov + " — " + kratko(m), typ: "sucet", tabulka: t.kluc, miery: [m], akcent: "f" + i }))) });
+      snimka(Object.assign({ typ: "prehlad", nazov: nz + " — " + G.nazov + " po týždňoch", tabulka: t.kluc, graf: { poMierach: G.casti.length <= 4 }, tabulkaVedla: pol ? t.kluc : "",
+        dlazdice: [{ popis: G.nazov + " — spolu", typ: "sucet", tabulka: t.kluc, miery: G.casti, suhrn: true }].concat(cas(t, m1, "")) }, m1));
+      continue;
+    }
+    if (t.tvar === "dni" && !pol && mie.length >= 3) {                // lievik: každá miera oproti prvej
+      const m1 = { miery: [mie[0]] };
+      snimka({ typ: "rebricek", nazov: nz + " — miery oproti „" + mie[0] + "“", tabulka: t.kluc, miery: mie.slice(1), zaklad: [mie[0]], podla: "miery", max: 12,
+        dlazdice: mie.slice(0, 5).map((m, i) => Object.assign({ popis: m, typ: "sucet", tabulka: t.kluc, miery: [m] }, i ? {} : { suhrn: true })) });
+      snimka(Object.assign({ typ: "prehlad", nazov: nz + " — vývoj: " + mie[0], tabulka: t.kluc, graf: {}, tabulkaVedla: "",
+        dlazdice: [{ popis: mie[0], typ: "sucet", tabulka: t.kluc, miery: [mie[0]] }].concat(cas(t, m1, "")) }, m1));
+      continue;
+    }
     // Miery kontingenčnej tabuľky delia celok (súčet má zmysel); miery denného radu sú
     // rôzne veličiny (prišlo / odoslané) — snímka sa drží jednej, prvej.
     const jedna = t.tvar === "dni" && mie.length >= 2 ? [mie[0]] : null, m1 = jedna ? { miery: jedna } : {}, pri = jedna ? " — " + mie[0] : "";
-    const dl = jedna ? mie.slice(0, 3).map(m => ({ popis: m, typ: "sucet", tabulka: t.kluc, miery: [m] })) : [{ popis: "Spolu", typ: "sucet", tabulka: t.kluc }];
-    if (t.obdobia.length) dl.push(Object.assign({ popis: "Posledný úplný týždeň" + pri, typ: "posledny", tabulka: t.kluc }, m1));
-    if (t.tvar === "dni") dl.push(Object.assign({ popis: "Priemer na pracovný deň" + pri, typ: "priemer", tabulka: t.kluc }, m1));
+    const dl = jedna ? mie.slice(0, 2).map((m, i) => Object.assign({ popis: m, typ: "sucet", tabulka: t.kluc, miery: [m] }, i ? {} : { suhrn: true })) : [{ popis: nz + " — spolu", typ: "sucet", tabulka: t.kluc, suhrn: true }];
+    if (t.obdobia.length) for (const d of cas(t, m1, pri)) dl.push(d);
     if (!jedna && mie.length >= 2 && mie.length <= 3 && pol) for (const m of mie.slice(0, 2)) dl.push({ popis: "Podiel — " + m, typ: "podiel", tabulka: t.kluc, miery: [m] });
     if (pol) dl.push(Object.assign({ popis: "Položky s hodnotou", typ: "pocet", tabulka: t.kluc }, m1));
-    if (t.obdobia.length) S.snimky.push(Object.assign({ kluc: kluc(), typ: "prehlad", nazov: nazov(t) + " — vývoj", zap: true, tabulka: t.kluc, dlazdice: dl.slice(0, 5),
+    if (t.obdobia.length) snimka(Object.assign({ typ: "prehlad", nazov: nz + " — vývoj", tabulka: t.kluc, dlazdice: dl.slice(0, 5),
       graf: { poMierach: !jedna && mie.length >= 2 && mie.length <= 4 }, tabulkaVedla: pol > 0 ? t.kluc : "" }, m1));
-    if (pol && t.tvar !== "dni") S.snimky.push({ kluc: kluc(), typ: "tabulka", nazov: nazov(t) + " — položky", zap: true, tabulka: t.kluc });
-    if (pol && t.tvar !== "tyzdne") S.snimky.push(Object.assign({ kluc: kluc(), typ: "rebricek", nazov: nazov(t) + " — rebríček" + pri, zap: true, tabulka: t.kluc, dlazdice: t.obdobia.length ? [] : dl.slice(0, 5), podla: "polozky", max: 12 }, m1));
+    if (pol && t.tvar !== "dni") snimka({ typ: "tabulka", nazov: nz + " — položky", tabulka: t.kluc });
+    if (pol && t.tvar !== "tyzdne") snimka(Object.assign({ typ: "rebricek", nazov: nz + " — rebríček" + pri, tabulka: t.kluc, dlazdice: t.obdobia.length ? [] : dl.slice(0, 5), podla: "polozky", max: 12 }, m1));
   }
   if (pred && Array.isArray(pred.snimky) && pred.snimky.length) S.snimky = pred.snimky.map(x => JSON.parse(JSON.stringify(x)));   // zloženie snímok, ktoré už niekto nastavil, návrh neprepíše
   return S;
@@ -7513,7 +7609,13 @@ function repStatNovyKluc(S){ let n = 1; while ((S.snimky || []).some(x => x.kluc
 // Len nad tabuľkami, ktoré niektorá zapnutá snímka používa.
 function repStatPouziteTabulky(S){
   const k = new Set();
-  for (const s of (S && S.snimky) || []) { if (s.zap === false) continue; if (s.tabulka) k.add(s.tabulka); for (const d of s.dlazdice || []) if (d.tabulka) k.add(d.tabulka); }
+  for (const s of (S && S.snimky) || []) {
+    if (s.zap === false) continue;
+    if (s.tabulka) k.add(s.tabulka);
+    if (s.typ === "prehlad" && s.graf && s.graf.rozdel) k.add(s.graf.rozdel);
+    if (s.typ === "rebricek") for (const x of repStatAj(s)) k.add(x.tabulka);
+    for (const d of s.dlazdice || []) { if (d.tabulka) k.add(d.tabulka); for (const x of repStatAj(d)) k.add(x.tabulka); }
+  }
   return k;
 }
 function repStatKontroly(M, S, obsah){
@@ -7539,27 +7641,68 @@ function repStatKontroly(M, S, obsah){
 // ── R18.8 Snímky štatistík (view): všetko spočítané TU, layout len kreslí ──
 // Graf v čase: stĺpce po týždňoch (denný rad sa sčíta do týždňov), neúplné
 // krajné týždne sa nekreslia a snímka to povie.
+// graf.rozdel = kľúč tabuľky tých istých položiek podľa rozmerov (bez času): stĺpec
+// týždňa sa rozdelí podielmi rozmerov každej položky za celé obdobie. Je to
+// prepočet, nie meranie — snímka to pod grafom povie.
+function repStatRozdelenie(M, V, kluc){
+  const R = kluc ? M.tabulky[kluc] : null;
+  if (!R || R.obdobia.length || R.miery.length < 2 || R.miery.length > 4 || !(R.spolu > 0)) return null;
+  const mena = R.miery.map(m => m.nazov), cel = R.miery.map(m => m.spolu / R.spolu), pod = {};
+  for (const p of R.polozky) if (p.spolu > 0) pod[p.nazov] = mena.map(m => (p.podlaMier[m] || 0) / p.spolu);
+  const hod = mena.map(() => V.T.obdobia.map(() => 0));
+  for (const r of V.rady) { if (!r.h) continue; const k = pod[r.pn] || cel; r.h.forEach((x, i) => { if (x) k.forEach((q, s) => { hod[s][i] += x * q; }); }); }
+  return { mena, hod, tabulka: R };
+}
+// Spoločná predpona názvov mier ide preč: „SENT · KSK“, „SENT · SMS“ → „KSK“, „SMS“.
+function repStatKratkeMiery(mena){
+  const p = mena.map(m => (m.includes(" · ") ? m.split(" · ")[0] : null));
+  return mena.length >= 2 && p[0] && p.every(x => x === p[0]) ? mena.map(m => m.split(" · ").slice(1).join(" · ")) : mena.slice();
+}
 function repStatGrafCasu(M, d){
   const g = d.graf || {}, V = repStatVyber(M, { tabulka: d.tabulka, miery: d.miery });
   if (!V || !V.T.obdobia.length) return null;
   const T = V.T, mena = [...new Set(V.rady.map(r => r.mn).filter(Boolean))];
-  const poMierach = !!g.poMierach && mena.length >= 2 && mena.length <= 4;
-  const serie = poMierach ? mena : ["Spolu"];
-  const hod = poMierach ? mena.map(m => repStatRadCasu(T, V.rady.filter(r => r.mn === m))) : [repStatRadCasu(T, V.rady)];
+  const roz = repStatRozdelenie(M, V, g.rozdel), poMierach = !roz && !!g.poMierach && mena.length >= 2 && mena.length <= 4;
+  const serie = roz ? roz.mena : poMierach ? repStatKratkeMiery(mena) : ["Spolu"];
+  const hod = roz ? roz.hod : poMierach ? mena.map(m => repStatRadCasu(T, V.rady.filter(r => r.mn === m))) : [repStatRadCasu(T, V.rady)];
   let B = repStatPoTyzdnoch(T, hod);
+  if (roz) for (const b of B) {                                       // celé čísla, súčet týždňa ostáva
+    let z = Math.round(b.v.reduce((a, x) => a + x, 0));
+    b.v = b.v.map((x, s) => { const y = s === b.v.length - 1 ? z : Math.min(z, Math.round(x)); z -= y; return y; });
+  }
   const von = [];
   while (B.length && B[B.length - 1].neuplne) von.unshift(B.pop().o);
   while (B.length && B[0].neuplne) von.push(B.shift().o);
   von.sort();
   const skratene = B.length > 30; if (skratene) B = B.slice(B.length - 30);
-  return { nazov: g.nazov || "Vývoj po týždňoch", os: "týždeň", serie, body: B.map(b => ({ popis: repStatObdobiePopis(b.o), o: b.o, v: b.v, spolu: b.v.reduce((a, x) => a + x, 0) })),
-    poznamka: [von.length ? "bez " + repSk(von.length, "neúplného týždňa ", "neúplných týždňov ", "neúplných týždňov ") + von.map(repStatObdobiePopis).join(" a ") : "", skratene ? "posledných 30 týždňov" : ""].filter(Boolean).join(" · ") };
+  const body = B.map(b => ({ popis: repStatObdobiePopis(b.o), o: b.o, v: b.v, spolu: b.v.reduce((a, x) => a + x, 0) }));
+  return { nazov: g.nazov || "Vývoj po týždňoch", os: "týždeň", serie, body, prepocet: !!roz,
+    priemer: body.length >= 2 ? Math.round(body.reduce((a, b) => a + b.spolu, 0) / body.length) : null,
+    poznamka: [von.length ? "bez " + repSk(von.length, "neúplného týždňa ", "neúplných týždňov ", "neúplných týždňov ") + von.map(repStatObdobiePopis).join(" a ") : "", skratene ? "posledných 30 týždňov" : "",
+      roz ? "rozdelenie týždňov je prepočet z podielov položiek za celé obdobie" : ""].filter(Boolean).join(" · ") };
+}
+// Automatický komentár snímky s vývojom: koľko spolu a odkedy, z čoho sa to skladá,
+// priemer, posledné týždne oproti predošlým a najsilnejší týždeň. Úsudok ho prepíše.
+function repStatKomentarCasu(M, d, G){
+  const V = repStatVyber(M, { tabulka: d.tabulka, miery: d.miery });
+  if (!V || !V.rady.length) return "Výber nemá dáta.";
+  const T = V.T, s = repStatSucet(V.rady), ob = repStatObdobieSlovom(T), r = ["Spolu " + repSuma(s) + (ob ? " " + ob : "") + "."];
+  const R = d.graf && d.graf.rozdel ? M.tabulky[d.graf.rozdel] : null, casti = R && R.spolu > 0 && R.miery.length >= 2 ? R.miery.map(m => ({ nazov: m.nazov, spolu: m.spolu, z: R.spolu }))
+    : G && G.serie.length > 1 && !G.prepocet ? repStatAgreguj(V.rady).miery.map((m, i) => ({ nazov: G.serie[i] || m.nazov, spolu: m.spolu, z: s })) : [];
+  if (casti.length) r.push("Z toho " + casti.slice().sort((a, b) => b.spolu - a.spolu).map(c => c.nazov + " " + repSuma(c.spolu) + " (" + repStatPctText(repStatPct(c.spolu, c.z)) + ")").join(", ") + ".");
+  const pd = (d.dlazdice || []).map(x => repStatDlazdicaDef(d, x)).find(x => x.typ === "priemer"), pr = repStatUkazovatel(M, pd || { typ: "priemer", tabulka: d.tabulka, miery: d.miery });
+  if (pr.cislo != null) r.push("Priemerne " + pr.hodnota + (pr.jednotka === "tyzden" ? " za týždeň" : " za pracovný deň") + ".");
+  const tr = repStatUkazovatel(M, { typ: "trend", tabulka: d.tabulka, miery: d.miery });
+  if (tr.cislo != null) r.push(repSk(tr.tyzdnov, "Posledný týždeň", "Posledné " + tr.tyzdnov + " týždne", "Posledných " + tr.tyzdnov + " týždňov") + ": ⌀ " + repSuma(tr.teraz) + " týždenne, predtým " + repSuma(tr.predtym) + " (" + tr.hodnota + ").");
+  if (G && G.body.length >= 3) { const m = G.body.reduce((a, b) => (b.spolu > a.spolu ? b : a)); r.push("Najviac v " + m.popis + ". týždni: " + repSuma(m.spolu) + "."); }
+  return r.join("\n");
 }
 // zmena = tabuľka nesie stĺpec „Zmena“ oproti minulému reportu (etapa 2).
 function repStatStlpceTabulky(Ag, zmena){
   const mie = Ag.miery.length >= 2 && Ag.miery.length <= 3 ? Ag.miery.map(m => m.nazov) : [];
   const k = 2 + mie.length + (zmena ? 1 : 0), nw = Math.min(0.17, 0.6 / k);
-  return { mie, stlpce: [{ n: "", w: 1 - k * nw }, { n: "Spolu", w: nw, align: "r" }].concat(mie.map(m => ({ n: m, w: nw, align: "r" }))).concat([{ n: "Podiel", w: nw, align: "r" }]).concat(zmena ? [{ n: "Zmena", w: nw, align: "r" }] : []) };
+  const kr = repStatKratkeMiery(mie);
+  return { mie, stlpce: [{ n: "", w: 1 - k * nw }, { n: "Spolu", w: nw, align: "r" }].concat(mie.map((m, i) => ({ n: kr[i], w: nw, align: "r" }))).concat([{ n: "Podiel", w: nw, align: "r" }]).concat(zmena ? [{ n: "Zmena", w: nw, align: "r" }] : []) };
 }
 // zm: undefined = tabuľka stĺpec Zmena nemá; inak { pred, d } alebo null (riadok bez porovnania).
 function repStatRiadok(Ag, mie, nazov, spolu, podlaMier, typ, zm){
@@ -7594,11 +7737,17 @@ function repStatTabulkaPoloziek(M, vyber, zv){
 }
 // Rebríček: pruhy podľa položiek, skupín alebo mier — zostupne, zvyšok ako Ostatné.
 // zmV = zmeny výberu oproti minulému reportu (repStatZmenyVyberu) a od = jeho stav ku dňu.
+// Farba pruhu: položky podľa skupiny z číselníka (legenda), skupiny a miery každá vlastnou.
+// d.zaklad = miera, ku ktorej sa ostatné pomeriavajú (prijaté → z toho odoslané): repStatPomer.
 function repStatRebricek(M, d, zmV, od){
+  if (Array.isArray(d.zaklad) && d.zaklad.length) return repStatPomer(M, d);
   const V = repStatVyber(M, { tabulka: d.tabulka, miery: d.miery });
   if (!V) return null;
   const podla = d.podla === "skupiny" || d.podla === "miery" ? d.podla : "polozky", suc = {};
   for (const r of V.rady) { const k = podla === "miery" ? r.mn : podla === "skupiny" ? (r.sk || "Bez skupiny") : r.pn; if (!k) continue; suc[k] = (suc[k] || 0) + r.spolu; }
+  // d.aj = pruhy z iných tabuliek: { nazov, skupina?, tabulka, miery? } — tá istá veličina, ktorú súbory vedú zvlášť
+  const ajSk = {}, ajT = [V.T];
+  for (const x of repStatAj(d)) { const X = repStatVyber(M, { tabulka: x.tabulka, miery: x.miery, polozky: x.polozky }), k = String(x.nazov || "").trim(); if (!X || !k) continue; ajT.push(X.T); const n = podla === "skupiny" ? (x.skupina || "Bez skupiny") : k; suc[n] = (suc[n] || 0) + repStatSucet(X.rady); ajSk[k] = x.skupina || ""; }
   const vs = Object.entries(suc).map(([nazov, v]) => ({ nazov, v })).sort((a, b) => b.v - a.v || a.nazov.localeCompare(b.nazov, "sk"));
   const spolu = vs.reduce((a, x) => a + x.v, 0), max = Math.max(3, Math.min(14, +d.max || 12));
   let zmena = null;
@@ -7608,16 +7757,63 @@ function repStatRebricek(M, d, zmV, od){
     const sD = (a, b) => b.d - a.d || a.nazov.localeCompare(b.nazov, "sk");
     zmena = { od, spolu: zmV.spolu, rast: vs.filter(x => x.d > 0 && !x.nove).sort(sD).map(x => ({ nazov: x.nazov, d: x.d })), nove: vs.filter(x => x.nove && x.v > 0).map(x => x.nazov), pokles: vs.filter(x => x.d < 0).sort((a, b) => sD(b, a)).map(x => ({ nazov: x.nazov, d: x.d })) };
   }
-  const pruhy = vs.slice(0, vs.length > max ? max - 1 : max), zv = vs.slice(pruhy.length);
+  const kr = vs.some(x => x.v) ? vs.filter(x => x.v) : vs;           // položka bez záznamu pruh nemá — spočíta ju komentár
+  const pruhy = kr.slice(0, kr.length > max ? max - 1 : max), zv = kr.slice(pruhy.length);
   if (zv.length) pruhy.push({ nazov: "Ostatné (" + zv.length + ")", v: zv.reduce((a, x) => a + x.v, 0), ostatne: true });
   for (const p of pruhy) p.pct = repStatPct(p.v, spolu);
-  return { nazov: { polozky: "Podľa položiek", skupiny: "Podľa skupín", miery: "Podľa mier" }[podla], podla, pruhy, spolu, pocet: vs.length, nulove: vs.filter(x => !x.v).length, zmena };
+  let legenda = null;
+  if (podla === "polozky") {
+    const sk = Object.assign({}, ajSk); for (const r of V.rady) if (r.pn) sk[r.pn] = r.sk || "";
+    const gs = [...new Set(pruhy.filter(p => !p.ostatne).map(p => sk[p.nazov] || ""))];
+    if (gs.length >= 2) { legenda = gs.map((g, i) => ({ nazov: g || "Bez skupiny", f: i })); for (const p of pruhy) if (!p.ostatne) p.f = gs.indexOf(sk[p.nazov] || ""); }
+  } else pruhy.forEach((p, i) => { if (!p.ostatne) p.f = i; });
+  return { nazov: { polozky: "Podľa položiek", skupiny: "Podľa skupín", miery: "Podľa mier" }[podla], podla, pruhy, spolu, pocet: vs.length, nulove: vs.filter(x => !x.v).length, zmena, legenda, obdobie: repStatObdobieSlovom(repStatRozsahTabuliek(ajT)) };
+}
+// Pomer: základ (d.zaklad — napr. prijaté) a z neho časti (d.miery — napr. odoslané podľa
+// kanála). Po položkách alebo skupinách: pruh = základ, v ňom farebne časti. podla „miery“
+// (alebo tabuľka bez položiek) = lievik: základ a každá miera v % z neho.
+function repStatPomer(M, d){
+  const VZ = repStatVyber(M, { tabulka: d.tabulka, miery: d.zaklad }), VC = repStatVyber(M, { tabulka: d.tabulka, miery: d.miery });
+  if (!VZ || !VC) return null;
+  const zn = new Set(VZ.rady.map(r => r.mn)), cr = VC.rady.filter(r => !zn.has(r.mn));          // základ nie je svojou časťou
+  const mena = [...new Set(cr.map(r => r.mn).filter(Boolean))], kr = repStatKratkeMiery(mena), zaklad = repStatSucet(VZ.rady), spolu = repStatSucet(cr);
+  const zNazov = [...zn].filter(Boolean).join(" + ") || "Základ", sm = m => repStatSucet(cr.filter(r => r.mn === m)), max = Math.max(3, Math.min(14, +d.max || 12));
+  const casti = mena.map((m, i) => ({ nazov: kr[i], plny: m, spolu: sm(m) })), spol = mena.length >= 2 && mena[0].includes(" · ") && kr[0] !== mena[0] ? mena[0].split(" · ")[0] : "";
+  const z = { pomer: true, spolu, zaklad: { nazov: zNazov, spolu: zaklad }, casti, castiNazov: String(d.castiNazov || "").trim() || spol, zmena: null, legenda: null, obdobie: repStatObdobieSlovom(VZ.T) };
+  const podla = d.podla === "skupiny" ? "skupiny" : "polozky", kl = r => (podla === "skupiny" ? (r.pn ? r.sk || "Bez skupiny" : "") : r.pn), R = {};
+  const riadok = k => R[k] || (R[k] = { nazov: k, zaklad: 0, v: 0, casti: mena.map(() => 0) });
+  if (d.podla !== "miery") {
+    for (const r of VZ.rady) { const k = kl(r); if (k) riadok(k).zaklad += r.spolu; }
+    for (const r of cr) { const k = kl(r); if (!k) continue; const x = riadok(k); x.v += r.spolu; x.casti[mena.indexOf(r.mn)] += r.spolu; }
+  }
+  const vsetky = Object.values(R), vs = vsetky.filter(x => x.zaklad || x.v).sort((a, b) => b.zaklad - a.zaklad || b.v - a.v || a.nazov.localeCompare(b.nazov, "sk"));
+  if (!vsetky.length) {                                                   // lievik
+    const pruhy = [{ nazov: zNazov, v: zaklad, pct: null, jeZaklad: true }].concat(casti.map((c, i) => ({ nazov: c.plny, v: c.spolu, pct: repStatPct(c.spolu, zaklad), f: i })));
+    return Object.assign(z, { nazov: "V pomere k „" + zNazov + "“", podla: "miery", lievik: true, pruhy, pocet: mena.length, nulove: 0 });
+  }
+  const pruhy = vs.slice(0, vs.length > max ? max - 1 : max), zv = vs.slice(pruhy.length);
+  if (zv.length) pruhy.push({ nazov: "Ostatné (" + zv.length + ")", ostatne: true, zaklad: zv.reduce((a, x) => a + x.zaklad, 0), v: zv.reduce((a, x) => a + x.v, 0), casti: mena.map((m, i) => zv.reduce((a, x) => a + x.casti[i], 0)) });
+  for (const p of pruhy) p.pct = repStatPct(p.v, p.zaklad);
+  return Object.assign(z, { nazov: zNazov + " a z toho " + (z.castiNazov || "časti") + " — " + (podla === "skupiny" ? "podľa skupín" : "podľa položiek"), podla, pruhy, pocet: vs.length, nulove: vsetky.length - vs.length });
 }
 // Automatický komentár rebríčka — veta z čísel; úsudok ho prepíše vlastným textom.
+function repStatKomentarPomer(G){
+  const Z = G.zaklad, r = [Z.nazov + ": " + repSuma(Z.spolu) + (G.obdobie ? " " + G.obdobie : "") + "."], pct = (a, b) => repStatPctText(repStatPct(a, b));
+  if (G.lievik) { for (const p of G.pruhy.filter(x => !x.jeZaklad).slice(0, 5)) r.push(p.nazov + ": " + repSuma(p.v) + " — " + repStatPctText(p.pct) + " z „" + Z.nazov + "“."); return r.join("\n"); }
+  r.push((G.castiNazov || "Z toho") + " spolu " + repSuma(G.spolu) + " — " + pct(G.spolu, Z.spolu) + " z „" + Z.nazov + "“.");
+  const c = G.casti.filter(x => x.spolu > 0).sort((a, b) => b.spolu - a.spolu);
+  if (c.length >= 2) r.push("Rozdelenie: " + c.map(x => x.nazov + " " + repSuma(x.spolu) + " (" + pct(x.spolu, G.spolu) + ")").join(", ") + ".");
+  const p = G.pruhy.filter(x => !x.ostatne && x.zaklad > 0 && x.pct != null).slice().sort((a, b) => b.pct - a.pct || b.zaklad - a.zaklad);
+  const veta = x => x.nazov + " — " + repStatPctText(x.pct) + " (" + repSuma(x.v) + " z " + repSuma(x.zaklad) + ")";
+  if (p.length >= 2) { r.push("Najvyšší podiel: " + veta(p[0]) + "."); r.push("Najnižší podiel: " + veta(p[p.length - 1]) + "."); }
+  if (G.nulove) r.push(G.nulove + " " + repSk(G.nulove, "riadok", "riadky", "riadkov") + " bez záznamu.");
+  return r.join("\n");
+}
 function repStatKomentar(G){
+  if (G && G.pomer) return repStatKomentarPomer(G);
   if (!G || !G.pruhy.length || !G.spolu) return "Výber nemá dáta.";
   const J = { polozky: ["položka", "položky", "položiek"], skupiny: ["skupina", "skupiny", "skupín"], miery: ["miera", "miery", "mier"] }[G.podla] || ["riadok", "riadky", "riadkov"];
-  const p = G.pruhy.filter(x => !x.ostatne), r = ["Spolu " + repSuma(G.spolu) + " — " + G.pocet + " " + repSk(G.pocet, J[0], J[1], J[2]) + "."];
+  const p = G.pruhy.filter(x => !x.ostatne), r = ["Spolu " + repSuma(G.spolu) + (G.obdobie ? " " + G.obdobie : "") + " — " + G.pocet + " " + repSk(G.pocet, J[0], J[1], J[2]) + "."];
   if (p[0]) r.push("Najviac: " + p[0].nazov + " — " + repSuma(p[0].v) + " (" + repStatPctText(p[0].pct) + ").");
   if (p.length >= 4) r.push("Prvé tri tvoria " + repStatPctText(repStatPct(p[0].v + p[1].v + p[2].v, G.spolu)) + " celku.");
   const Z = G.zmena;
@@ -7639,10 +7835,14 @@ function repStatSnimky(stat, usudok, vybrane, vHlavnom){
     const kluc = "stat:" + d.kluc, T = M.tabulky[d.tabulka], zd = (Z && Z.dlazdice[d.kluc]) || [], zv = (Z && Z.vybery[d.kluc]) || {};
     const z = { kluc, typ: { prehlad: "statPrehlad", tabulka: "statTabulka", rebricek: "statRebricek" }[d.typ], nazov: d.nazov || "Štatistiky", zahrnuta: vybrane(kluc), balik: "statistiky", vHlavnom: vH, statKluc: d.kluc,
       dataDo: T ? T.dataDo : M.rez, zdroj: T ? "Zdroj: " + T.subor + " · hárok " + T.harok + ((d.miery || []).length ? " · " + d.miery.join(", ") : "") : "", chyba: T ? "" : "Tabuľka „" + (d.tabulka || "?") + "“ v nahratých súboroch nie je — snímka nemá z čoho počítať." };
+    const ajT = d.typ === "rebricek" ? repStatAj(d).map(x => M.tabulky[x.tabulka]).filter(Boolean) : [];
+    if (T && ajT.length) { z.dataDo = repStatRozsahTabuliek([T].concat(ajT)).dataDo || z.dataDo; z.zdroj += " · " + [...new Set(ajT.map(t => t.subor + " · hárok " + t.harok))].join(" · "); }
     z.dlazdice = (d.dlazdice || []).slice(0, 5).map((x, j) => repStatSoZmenou(repStatUkazovatel(M, repStatDlazdicaDef(d, x)), zd[j]));
-    if (T && d.typ === "prehlad") { z.graf = repStatGrafCasu(M, d); z.tabulka = d.tabulkaVedla ? repStatTabulkaSkupin(M, { tabulka: d.tabulkaVedla, miery: d.tabulkaVedla === d.tabulka ? d.miery : null }, 12, zv.vedla) : null; }
+    // blok „Čo čísla hovoria“: text z úsudku, inak automatický z čísel (komentarAuto = čo by tam bolo bez úsudku)
+    const ruc = String(kom[d.kluc] || "").trim(), komentar = auto => { z.komentarAuto = auto; z.komentar = ruc ? { text: ruc, zdroj: "rucne" } : { text: auto, zdroj: "auto" }; };
+    if (T && d.typ === "prehlad") { z.graf = repStatGrafCasu(M, d); z.tabulka = d.tabulkaVedla ? repStatTabulkaSkupin(M, { tabulka: d.tabulkaVedla, miery: d.tabulkaVedla === d.tabulka ? d.miery : null }, 12, zv.vedla) : null; if (z.graf) komentar(repStatKomentarCasu(M, d, z.graf)); }
     if (T && d.typ === "tabulka") z.tabulka = repStatTabulkaPoloziek(M, { tabulka: d.tabulka, miery: d.miery }, zv.hlavny);
-    if (T && d.typ === "rebricek") { z.graf = repStatRebricek(M, d, zv.hlavny, Z && Z.pred.stavKuDnu); const ruc = String(kom[d.kluc] || "").trim(); z.komentar = ruc ? { text: ruc, zdroj: "rucne" } : { text: repStatKomentar(z.graf), zdroj: "auto" }; }
+    if (T && d.typ === "rebricek") { z.graf = repStatRebricek(M, d, zv.hlavny, Z && Z.pred.stavKuDnu); komentar(repStatKomentar(z.graf)); }
     // pod čiarou: proti čomu je „zmena“ — len keď ju snímka naozaj nesie
     if (Z && z.zdroj && (zd.some(Boolean) || (d.typ === "prehlad" ? zv.vedla : zv.hlavny))) z.zdroj += " · zmena = oproti reportu k " + repDMR(Z.pred.stavKuDnu);
     out.push(z);
@@ -7709,7 +7909,7 @@ function repStatKpiKandidati(S){
 const REP_STAT_BODOV = 5;                                         // stĺpcov minulých reportov na strane Vývoj
 function repStatZapnuteSnimky(S){ return ((S && S.snimky) || []).filter(d => d && d.zap !== false && REP_STAT_TYPY[d.typ]); }
 function repStatDlazdicaDef(s, d){ return Object.assign({ tabulka: s.tabulka }, d); }
-function repStatDefKluc(def){ return JSON.stringify([def.typ || "sucet", def.tabulka || "", def.miery || null, def.polozky || null, def.skupina || null, def.z || null]); }
+function repStatDefKluc(def){ return JSON.stringify([def.typ || "sucet", def.tabulka || "", def.miery || null, def.polozky || null, def.skupina || null, def.z || null, repStatAj(def).length ? def.aj : null]); }
 function repStatMa(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
 function repStatBody(S, body, stavKuDnu, rez, jeSviatok, cache){
   const out = [];
@@ -7729,7 +7929,7 @@ function repStatZnamienko(d, text){ return (d > 0 ? "+" : d < 0 ? "−" : "") + 
 // Zmena ukazovateľa: podiel v percentuálnych bodoch, ostatné v počte.
 function repStatDelta(typ, teraz, pred){
   if (teraz == null || pred == null) return null;
-  if (typ === "podiel") { const d = Math.round((teraz - pred) * 10) / 10; return { pred, d, text: d ? repStatZnamienko(d, repAnCislo(Math.abs(d)) + " p. b.") : "bez zmeny" }; }
+  if (typ === "podiel" || typ === "trend") { const d = Math.round((teraz - pred) * 10) / 10; return { pred, d, text: d ? repStatZnamienko(d, repAnCislo(Math.abs(d)) + " p. b.") : "bez zmeny" }; }
   const d = teraz - pred;
   return { pred, d, pct: pred ? Math.round(d / pred * 1000) / 10 : null, text: d ? repStatZnamienko(d, repSuma(Math.abs(d))) : "bez zmeny" };
 }
@@ -7782,7 +7982,8 @@ function repStatZmeny(M, S, bod){
       const def = repStatDlazdicaDef(s, d);
       // „posledný týždeň“ nesie vlastné porovnanie s predošlým týždňom — druhé číslo zmeny
       // (iný týždeň minulého reportu) by na dlaždici miatlo; obe hodnoty ukazuje strana Vývoj
-      return !M.tabulky[def.tabulka] || Z.neporovna[def.tabulka] || def.typ === "posledny" ? null : repStatDelta(def.typ || "sucet", repStatUkazovatel(M, def).cislo, repStatUkazovatel(P, def).cislo);
+      // „vývoj“ je sám zmena v čase; súčet z viac tabuliek sa porovná, len keď sa dajú porovnať všetky
+      return !M.tabulky[def.tabulka] || Z.neporovna[def.tabulka] || def.typ === "posledny" || def.typ === "trend" || repStatAj(def).some(x => !M.tabulky[x.tabulka] || repStatNeporovna(M.tabulky[x.tabulka], P.tabulky[x.tabulka])) ? null : repStatDelta(def.typ || "sucet", repStatUkazovatel(M, def).cislo, repStatUkazovatel(P, def).cislo);
     });
     const v = {};
     if (M.tabulky[s.tabulka]) v.hlavny = repStatZmenyVyberu(M, P, { tabulka: s.tabulka, miery: s.miery });
@@ -7819,26 +8020,76 @@ function repStatKontrolyZmien(M, Z){
 }
 
 // ── R18.9 Layout: grafy z obdĺžnikov a textu (náhľad = PPTX = PDF) ──
-function repStatFarby(T){ const f = []; for (const c of [T.accent, T.accent2, T.green, T.amber, T.blue, T.textSec]) if (!f.includes(c)) f.push(c); return f; }
+// Farby sérií: odtiene, ktoré sa od seba dajú rozoznať aj vedľa seba (nie dve modré za sebou).
+function repStatFarby(T){ const f = []; for (const c of [T.accent, T.green, T.amber, "8E5BD0", T.accent2, "D4537E", T.textSec]) if (!f.includes(c)) f.push(c); return f; }
 function repStatStrop(max){
   if (!(max > 0)) return 1;
   const p = Math.pow(10, Math.floor(Math.log10(max)));
-  for (const k of [1, 2, 2.5, 5, 10]) if (k * p >= max) return k * p;
+  for (const k of [1, 1.2, 1.6, 2, 2.4, 3.2, 4, 5, 6, 8, 10]) if (k * p >= max) return k * p;
   return 10 * p;
+}
+// Dlaždice štatistík: popis na dva riadky (čo číslo znamená), číslo a pod ním obdobie
+// alebo poznámka. Vráti y pod dlaždicami.
+const REP_STAT_DL_H = 1.12;
+function repStatDlazdice(A, T, kpi, y){
+  const n = Math.max(1, kpi.length), med = 0.17, w = (REP_CW - (n - 1) * med) / n, h = REP_STAT_DL_H, ptH = n <= 4 ? 24 : 21, tw = w - 0.25;
+  const F = { red: T.red, green: T.green, amber: T.amber, textSec: T.textSec, blue: T.blue, accent: T.accent }, SF = repStatFarby(T);
+  SF.forEach((c, i) => { F["f" + i] = c; });                         // „f0“, „f1“ … = farba série grafu (dlaždica časti vo farbe svojho stĺpca)
+  kpi.forEach((k, i) => {
+    const x = REP_L + i * (w + med);
+    A.rect(x, y, w, h, { fill: T.panel, r: T.rounded ? 0.08 : 0 });
+    A.rect(x, y, 0.06, h, { fill: k.farba || F[k.akcent] || T.blue });
+    A.text(x + 0.17, y + 0.07, tw, 0.32, repZalom(k.popis, tw, 9.5, false, T.font, 2), { pt: 9.5, color: T.textSec, valign: "t", lh: 1.15 });
+    // zmena oproti minulému reportu (etapa 2): vpravo v riadku čísla
+    const zw = k.zmena ? Math.min(tw * 0.5, repSirkaTextu(k.zmena, 9, true, T.font) + 0.06) : 0;
+    A.text(x + 0.17, y + 0.4, tw - zw, 0.36, repSkrat(k.hodnota, tw - zw, ptH, true, T.font), { pt: ptH, bold: true, color: T.text });
+    if (k.zmena) A.text(x + w - 0.08 - zw, y + 0.5, zw, 0.2, repSkrat(k.zmena, zw, 9, true, T.font), { pt: 9, bold: true, color: T.textSec, align: "r" });
+    if (k.sub) A.text(x + 0.17, y + 0.8, tw, 0.28, repZalom(k.sub, tw, 8, false, T.font, 2), { pt: 8, color: T.textTer, valign: "t", lh: 1.15 });
+  });
+  return y + h + 0.17;
+}
+// Legenda v riadkoch zľava; vráti výšku, ktorú zabrala.
+function repStatLegenda(A, T, x, y, w, L, F, maxR){
+  let lx = x, ly = y, r = 1;
+  for (const l of L) {
+    const t = repSkrat(l.nazov, 2.6, 8.5, false, T.font), tw = repSirkaTextu(t, 8.5, false, T.font) + 0.1;
+    if (lx > x && lx + 0.18 + tw > x + w) { if (r >= (maxR || 2)) break; r++; lx = x; ly += 0.2; }
+    A.rect(lx, ly + 0.05, 0.13, 0.1, { fill: l.farba || F[l.f % F.length] });
+    A.text(lx + 0.18, ly, tw, 0.2, t, { pt: 8.5, color: T.textSec });
+    lx += 0.18 + tw + 0.12;
+  }
+  return ly - y + 0.24;
+}
+// Blok „Čo čísla hovoria“ pod grafom: riadok textu = odrážka.
+function repStatKresliKomentar(A, T, x, y, w, h, komentar){
+  const lh = 9.5 * 1.3 / 72;
+  A.rect(x, y, w, h, { fill: T.panel, r: T.rounded ? 0.08 : 0 });
+  A.rect(x, y, 0.06, h, { fill: T.accent });
+  A.text(x + 0.2, y + 0.08, w * 0.5, 0.24, "Čo čísla hovoria", { pt: 10.5, bold: true });
+  if (komentar.zdroj === "auto") A.text(x + w * 0.5, y + 0.1, w * 0.5 - 0.15, 0.18, "Automatický text z dát", { pt: 7.5, italic: true, color: T.textTer, align: "r" });
+  let ty = y + 0.38;
+  for (const odsek of repStatOdseky(komentar)) {
+    const r = repZalom(odsek, w - 0.6, 9.5, false, T.font, 2);
+    if (ty + r.length * lh > y + h - 0.04) break;
+    A.rect(x + 0.22, ty + lh / 2 - 0.03, 0.06, 0.06, { fill: T.accent });
+    A.text(x + 0.38, ty, w - 0.6, r.length * lh, r, { pt: 9.5, valign: "t", lh: 1.3, color: T.text });
+    ty += r.length * lh + 0.05;
+  }
+}
+function repStatOdseky(komentar){ return String((komentar && komentar.text) || "").split("\n").map(x => x.trim()).filter(Boolean); }
+function repStatKomentarVyska(T, komentar, w, max){
+  const lh = 9.5 * 1.3 / 72, o = repStatOdseky(komentar);
+  return o.length ? Math.min(max, 0.44 + o.reduce((a, x) => a + repZalom(x, w - 0.6, 9.5, false, T.font, 2).length * lh + 0.05, 0)) : 0;
 }
 function repStatKresliStlpce(A, T, x, y, w, h, G){
   const F = repStatFarby(T);
   A.text(x, y, w * 0.5, 0.26, repSkrat(G.nazov, w * 0.5, 11, true, T.font), { pt: 11, bold: true });
-  if (G.serie.length > 1) {
-    let lx = x + w;
-    for (let i = G.serie.length - 1; i >= 0; i--) {
-      const t = repSkrat(G.serie[i], 1.5, 8.5, false, T.font), tw = repSirkaTextu(t, 8.5, false, T.font) + 0.1;
-      lx -= tw; A.text(lx, y + 0.03, tw, 0.2, t, { pt: 8.5, color: T.textSec });
-      lx -= 0.18; A.rect(lx, y + 0.08, 0.13, 0.1, { fill: F[i % F.length] }); lx -= 0.14;
-    }
-  }
+  let lx = x + w;
+  const leg = (t, znacka) => { const tw = repSirkaTextu(t, 8.5, false, T.font) + 0.1; lx -= tw; A.text(lx, y + 0.03, tw, 0.2, t, { pt: 8.5, color: T.textSec }); lx -= 0.18; znacka(lx); lx -= 0.14; };
+  if (G.serie.length > 1) for (let i = G.serie.length - 1; i >= 0; i--) leg(repSkrat(G.serie[i], 1.5, 8.5, false, T.font), bx => A.rect(bx, y + 0.08, 0.13, 0.1, { fill: F[i % F.length] }));
   const n = G.body.length;
   if (!n) { A.text(x, y + 0.5, w, 0.3, "Graf nemá úplné obdobie na zobrazenie.", { pt: 10, color: T.textSec }); return; }
+  if (G.priemer > 0) leg("priemer " + repSuma(G.priemer) + " za týždeň", bx => A.line(bx - 0.05, y + 0.13, bx + 0.13, y + 0.13, { color: T.amber, lw: 1.5 }));
   const px = x + 0.62, pw = w - 0.67, py = y + 0.55, ph = h - 0.55 - 0.45;
   const max = repStatStrop(Math.max(...G.body.map(b => b.spolu)));
   for (let i = 0; i <= 4; i++) {
@@ -7854,19 +8105,34 @@ function repStatKresliStlpce(A, T, x, y, w, h, G){
     if (n <= 26 && b.spolu > 0) A.text(px + i * pas - 0.05, by - 0.17, pas + 0.1, 0.16, repSuma(b.spolu), { pt, color: T.textSec, align: "c" });
     if (i % krok === 0) A.text(px + i * pas - 0.05, py + ph + 0.03, pas + 0.1, 0.18, b.popis, { pt, color: T.textSec, align: "c" });
   });
-  A.text(px, py + ph + 0.23, pw, 0.18, G.os + (G.poznamka ? " · " + G.poznamka : ""), { pt: 7.5, italic: true, color: T.textTer, align: "c" });
+  if (G.priemer > 0 && G.priemer <= max) { const ay = py + ph - ph * G.priemer / max; A.line(px, ay, px + pw, ay, { color: T.amber, lw: 1.1 }); }
+  A.text(px, py + ph + 0.23, pw, 0.18, repSkrat(G.os + (G.poznamka ? " · " + G.poznamka : ""), pw, 7.5, false, T.font), { pt: 7.5, italic: true, color: T.textTer, align: "c" });
 }
+// Pruhy. Rebríček: dĺžka = hodnota, farba = skupina (legenda) alebo vlastná. Pomer:
+// sivý pruh = základ, v ňom farebne časti, za ním „časti z základu · %“.
 function repStatKresliPruhy(A, T, x, y, w, h, G){
+  const F = repStatFarby(T), vnutri = !!G.pomer && !G.lievik;
   A.text(x, y, w, 0.26, repSkrat(G.nazov, w, 11, true, T.font), { pt: 11, bold: true });
   const n = G.pruhy.length;
   if (!n) { A.text(x, y + 0.45, w, 0.3, "Výber nemá dáta.", { pt: 10, color: T.textSec }); return; }
-  const rh = Math.min(0.46, (h - 0.4) / n), lw = Math.min(3.5, w * 0.42), vw = 1.35, bx = x + lw + 0.12, bmax = w - lw - 0.12 - vw;
-  const max = Math.max(1, ...G.pruhy.map(p => p.v)), pt = rh < 0.3 ? 8.5 : 9.5;
+  const L = vnutri ? [{ nazov: G.zaklad.nazov, farba: T.border }].concat(G.casti.map((c, i) => ({ nazov: c.nazov, f: i }))) : G.legenda;
+  const y0 = y + 0.4 + (L && L.length ? repStatLegenda(A, T, x, y + 0.32, w, L, F, 2) : 0);
+  const rh = Math.min(0.46, (y + h - y0) / n), lw = Math.min(3.5, w * 0.42), vw = vnutri ? 2.1 : 1.35, bx = x + lw + 0.12, bmax = w - lw - 0.12 - vw;
+  const max = Math.max(1, ...G.pruhy.map(p => (vnutri ? Math.max(p.zaklad, p.v) : p.v))), pt = rh < 0.3 ? 8.5 : 9.5;
   G.pruhy.forEach((p, i) => {
-    const ry = y + 0.4 + i * rh, bh = Math.min(0.26, rh * 0.62), bl = Math.max(0.02, bmax * p.v / max);
+    const ry = y0 + i * rh, bh = Math.min(0.26, rh * 0.62), by = ry + (rh - bh) / 2;
     A.text(x, ry, lw, rh, repSkrat(p.nazov, lw, pt, false, T.font), { pt, align: "r" });
-    A.rect(bx, ry + (rh - bh) / 2, bl, bh, { fill: p.ostatne ? T.textTer : T.accent });
-    A.text(bx + bl + 0.08, ry, vw - 0.1, rh, repSuma(p.v) + (p.pct != null ? " · " + repStatPctText(p.pct) : ""), { pt, bold: true });
+    if (vnutri) {
+      const tl = Math.max(0.02, bmax * Math.max(p.zaklad, p.v) / max);
+      A.rect(bx, by, tl, bh, { fill: T.border });
+      let sx = bx;
+      p.casti.forEach((c, s) => { const sl = bmax * c / max; if (sl >= 0.004) { A.rect(sx, by, sl, bh, { fill: F[s % F.length] }); sx += sl; } });
+      A.text(bx + tl + 0.08, ry, vw - 0.1, rh, repSkrat(repSuma(p.v) + " z " + repSuma(p.zaklad) + (p.pct != null ? " · " + repStatPctText(p.pct) : ""), vw - 0.1, pt, true, T.font), { pt, bold: true });
+    } else {
+      const bl = Math.max(0.02, bmax * p.v / max);
+      A.rect(bx, by, bl, bh, { fill: p.ostatne ? T.textTer : p.jeZaklad ? T.textSec : F[(p.f || 0) % F.length] });
+      A.text(bx + bl + 0.08, ry, vw - 0.1, rh, repSuma(p.v) + (p.pct != null ? " · " + repStatPctText(p.pct) : ""), { pt, bold: true });
+    }
   });
 }
 // Tabuľka s číslami vpravo; riadok skupiny a súčtu je zvýraznený. Vráti index
@@ -7903,10 +8169,11 @@ REP_LAYOUTY.statPrehlad = function(s, view, T){
   const A = repPrvky(T);
   let y = repStatHlava(A, T, s, view, 1);
   if (s.chyba) { repStatChyba(A, T, s, y); return [{ prvky: A.prvky, nadpis: s.nazov }]; }
-  if (s.dlazdice.length) { repDlazdice(A, T, s.dlazdice, y, 0.85, view.farby); y += 1.02; }
-  const gw = s.tabulka ? REP_CW * 0.58 : REP_CW;
-  if (s.graf) repStatKresliStlpce(A, T, REP_L, y, gw, REP_STAT_DOLE - y, s.graf);
+  if (s.dlazdice.length) y = repStatDlazdice(A, T, s.dlazdice, y);
+  const gw = s.tabulka ? REP_CW * 0.58 : REP_CW, kh = s.graf ? repStatKomentarVyska(T, s.komentar, gw, 1.8) : 0;
+  if (s.graf) repStatKresliStlpce(A, T, REP_L, y, gw, REP_STAT_DOLE - y - (kh ? kh + 0.14 : 0), s.graf);
   else A.text(REP_L, y + 0.3, gw, 0.3, "Tabuľka nemá dáta v čase — graf sa nedá nakresliť.", { pt: 10, color: T.textSec });
+  if (kh) repStatKresliKomentar(A, T, REP_L, REP_STAT_DOLE - kh, gw, kh, s.komentar);
   if (s.tabulka) {
     const tx = REP_L + gw + 0.3, tw = REP_CW - gw - 0.3;
     A.text(tx, y, tw, 0.26, repSkrat(s.tabulka.nazov + (s.tabulka.zdroj ? " · " + s.tabulka.zdroj : ""), tw, 11, true, T.font), { pt: 11, bold: true });
@@ -7923,7 +8190,7 @@ REP_LAYOUTY.statTabulka = function(s, view, T){
     strana++; pred = od;
     const A = repPrvky(T);
     let y = repStatHlava(A, T, s, view, strana);
-    if (strana === 1 && s.dlazdice.length) { repDlazdice(A, T, s.dlazdice, y, 0.85, view.farby); y += 1.02; }
+    if (strana === 1 && s.dlazdice.length) y = repStatDlazdice(A, T, s.dlazdice, y);
     y += 0.08;
     const zvysok = tab.riadky.length - od, rh10 = 10 * 1.2 / 72 + 0.1, naJeden = Math.floor((REP_STAT_DOLE - y) / rh10) - 1;
     if (zvysok <= naJeden || tab.jedenStlpec) od = repStatKresliTabulku(A, T, REP_L, y, REP_CW, tab, od, REP_STAT_DOLE, 10).dalsi;
@@ -7942,7 +8209,7 @@ REP_LAYOUTY.statRebricek = function(s, view, T){
   const A = repPrvky(T);
   let y = repStatHlava(A, T, s, view, 1);
   if (s.chyba || !s.graf) { repStatChyba(A, T, Object.assign({ chyba: "Rebríček nemá dáta." }, s.chyba ? s : {}), y); return [{ prvky: A.prvky, nadpis: s.nazov }]; }
-  if (s.dlazdice.length) { repDlazdice(A, T, s.dlazdice, y, 0.85, view.farby); y += 1.02; }
+  if (s.dlazdice.length) y = repStatDlazdice(A, T, s.dlazdice, y);
   const gw = REP_CW * 0.6, tx = REP_L + gw + 0.3, tw = REP_CW - gw - 0.3, h = REP_STAT_DOLE - y;
   repStatKresliPruhy(A, T, REP_L, y, gw, h, s.graf);
   A.rect(tx, y, tw, h, { fill: T.panel, r: T.rounded ? 0.08 : 0 });
@@ -7967,7 +8234,7 @@ function repStatXlsxHarky(X, stat, view){
   for (const s of view.snimky.filter(x => x.balik === "statistiky")) {
     if (s.typ === "statSuhrn") { u.push([s.nazov, s.naratiVZdroj === "auto" ? "súhrn (automatický)" : "súhrn", s.naratiV, "", "", "", ""]); continue; }   // dlaždice súhrnu sú ukazovatele snímok nižšie
     for (const k of s.dlazdice || []) u.push([s.nazov, "ukazovateľ", k.popis, k.cislo == null ? k.hodnota : k.cislo, k.sub || "", k.pred == null ? "" : k.pred, k.delta == null ? "" : k.delta]);
-    for (const p of (s.graf && s.graf.pruhy) || []) u.push([s.nazov, "rebríček", p.nazov, p.v, p.pct == null ? "" : repXlsxPct(p.pct), p.d == null || p.nove ? "" : p.v - p.d, p.d == null ? "" : p.d]);
+    for (const p of (s.graf && s.graf.pruhy) || []) u.push([s.nazov, s.graf.pomer ? "pomer" : "rebríček", p.nazov, p.v, s.graf.pomer && !s.graf.lievik ? "z " + repSuma(p.zaklad) + (p.pct == null ? "" : " · " + repStatPctText(p.pct)) : p.pct == null ? "" : repXlsxPct(p.pct), p.d == null || p.nove ? "" : p.v - p.d, p.d == null ? "" : p.d]);
     if (s.komentar && s.komentar.text) u.push([s.nazov, s.komentar.zdroj === "auto" ? "komentár (automatický)" : "komentár", s.komentar.text, "", "", "", ""]);
   }
   const maZmeny = !!stat.zmeny, vyvoj = [];
@@ -8027,10 +8294,83 @@ function repStatMenovatel(cesta, i){
   if (m == null) delete o.z; else o.z = { miery: [m] };
   repPrekresli();
 }
-function repStatNavrhni(){
-  if (!REP.profilStat) return alert("Program zatiaľ nemá štatistické dáta — nahrajte súbor XLSX v časti Vstupy.");
-  REP.profilNavrh.statistiky = repStatNavrh(REP.profilStat, repStatNastavenie(REP.profilNavrh));
+function repStatZaklad(cesta, i){
+  const s = repStatObjekt(cesta), m = repStatMieryTabulky(s.tabulka)[i - 1];
+  if (m == null) delete s.zaklad; else s.zaklad = [m];
   repPrekresli();
+}
+// nanovo = snímky zloží návrh znova z tvaru tabuliek; číselník a názvy mier ostanú.
+function repStatNavrhni(nanovo){
+  if (!REP.profilStat) return alert("Program zatiaľ nemá štatistické dáta — nahrajte súbor XLSX v časti Vstupy.");
+  const pred = repStatNastavenie(REP.profilNavrh);
+  if (nanovo && pred && pred.snimky.length && !confirm("Zložiť snímky štatistík nanovo podľa súborov? Doterajšie zloženie snímok a dlaždíc sa nahradí (číselník a názvy mier ostanú). Platí po uložení profilu.")) return;
+  REP.profilNavrh.statistiky = repStatNavrh(REP.profilStat, nanovo && pred ? { vHlavnom: pred.vHlavnom, ciselnik: pred.ciselnik, miery: pred.miery } : pred);
+  repPrekresli();
+}
+// Nastavenie štatistík ako súbor JSON: prenos medzi programami a príprava mimo appky.
+// Pri načítaní sa berie len to, čo nastavenie pozná — nič iné sa do profilu nedostane.
+function repStatNastavenieZJson(o){
+  const S0 = o && typeof o === "object" && o.statistiky && typeof o.statistiky === "object" ? o.statistiky : o;
+  if (!S0 || typeof S0 !== "object" || !Array.isArray(S0.snimky)) return null;
+  const t = (x, n) => String(x == null ? "" : x).trim().slice(0, n), pole = (a, n) => (Array.isArray(a) ? a.map(x => t(x, 200)).filter(Boolean).slice(0, n) : []);
+  const vyber = (x, z) => { for (const k of ["miery", "polozky"]) { const p = pole(x[k], 60); if (p.length) z[k] = p; } if (t(x.skupina, 60)) z.skupina = t(x.skupina, 60); return z; };
+  const dlazdica = x => {
+    if (!x || typeof x !== "object") return null;
+    const z = vyber(x, { popis: t(x.popis, 60), typ: REP_STAT_UKAZ[x.typ] ? x.typ : "sucet" });
+    if (t(x.tabulka, 200)) z.tabulka = t(x.tabulka, 200);
+    if (x.z && typeof x.z === "object") { const m = vyber(x.z, {}); if (Object.keys(m).length) z.z = m; }
+    const aj = (Array.isArray(x.aj) ? x.aj : []).filter(a => a && typeof a === "object" && t(a.tabulka, 200)).slice(0, 4).map(a => vyber(a, { tabulka: t(a.tabulka, 200) }));
+    if (aj.length) z.aj = aj;
+    if (t(x.pozn, 90)) z.pozn = t(x.pozn, 90);
+    if (x.suhrn === true) z.suhrn = true;
+    if (["red", "green", "amber", "blue", "accent", "textSec", "f0", "f1", "f2", "f3", "f4", "f5", "f6"].includes(x.akcent)) z.akcent = x.akcent;
+    return z;
+  };
+  const kluce = new Set();
+  const snimky = S0.snimky.filter(x => x && typeof x === "object" && REP_STAT_TYPY[x.typ]).slice(0, 30).map(x => {
+    const z = { kluc: t(x.kluc, 20), typ: x.typ, nazov: t(x.nazov, 90) || "Snímka", zap: x.zap !== false, tabulka: t(x.tabulka, 200), dlazdice: (Array.isArray(x.dlazdice) ? x.dlazdice : []).map(dlazdica).filter(Boolean).slice(0, 5) };
+    for (let n = 1; !z.kluc || kluce.has(z.kluc); n++) z.kluc = "s" + n;
+    kluce.add(z.kluc);
+    if (pole(x.miery, 60).length) z.miery = pole(x.miery, 60);
+    if (x.typ === "prehlad") {
+      const g = x.graf && typeof x.graf === "object" ? x.graf : {};
+      z.graf = Object.assign({}, g.poMierach ? { poMierach: true } : {}, t(g.rozdel, 200) ? { rozdel: t(g.rozdel, 200) } : {}, t(g.nazov, 60) ? { nazov: t(g.nazov, 60) } : {});
+      z.tabulkaVedla = t(x.tabulkaVedla, 200);
+    }
+    if (x.typ === "rebricek") {
+      z.podla = ["polozky", "skupiny", "miery"].includes(x.podla) ? x.podla : "polozky"; z.max = Math.max(3, Math.min(14, +x.max || 12));
+      if (pole(x.zaklad, 4).length) z.zaklad = pole(x.zaklad, 4);
+      if (t(x.castiNazov, 40)) z.castiNazov = t(x.castiNazov, 40);
+      const aj = (Array.isArray(x.aj) ? x.aj : []).filter(a => a && typeof a === "object" && t(a.tabulka, 200) && t(a.nazov, 80)).slice(0, 6).map(a => vyber(a, { nazov: t(a.nazov, 80), tabulka: t(a.tabulka, 200) }));
+      if (aj.length) z.aj = aj;
+    }
+    return z;
+  });
+  if (!snimky.length) return null;                                   // súbor bez jedinej platnej snímky nastavenie nenahradí
+  const por = (x, i) => (Number.isFinite(+x.poradie) && x.poradie !== "" && x.poradie != null ? +x.poradie : i + 1);
+  return { vHlavnom: S0.vHlavnom !== false,
+    ciselnik: (Array.isArray(S0.ciselnik) ? S0.ciselnik : []).filter(x => x && typeof x === "object" && t(x.zdroj, 300)).slice(0, 3000).map((x, i) => ({ zdroj: t(x.zdroj, 300), nazov: t(x.nazov, 80) || t(x.zdroj, 80), skupina: t(x.skupina, 60), poradie: por(x, i) })),
+    miery: (Array.isArray(S0.miery) ? S0.miery : []).filter(x => x && typeof x === "object" && t(x.zdroj, 300)).slice(0, 300).map(x => ({ zdroj: t(x.zdroj, 300), nazov: t(x.nazov, 60) || t(x.zdroj, 60) })), snimky };
+}
+function repStatExport(){
+  const S = repStatNastavenie(REP.profilNavrh);
+  if (!S) return alert("Program nemá vlastné nastavenie štatistík.");
+  downloadBlob(new Blob([JSON.stringify({ co: "nastavenie-statistik", schema: 1, statistiky: S }, null, 2)], { type: "application/json" }), ((REP.program && REP.program.kod) || "program") + "_Statistiky_nastavenie.json");
+}
+async function repStatImportNastavenia(input){
+  const f = input && input.files && input.files[0];
+  if (input) input.value = "";
+  if (!f) return;
+  let S = null;
+  try { const txt = await f.text(); S = repStatNastavenieZJson(JSON.parse(txt.charCodeAt(0) === 65279 ? txt.slice(1) : txt)); } catch (e) { console.error("Reporting: nastavenie štatistík zo súboru", e); }
+  if (!S) return alert("Súbor „" + f.name + "“ nie je nastavenie štatistík (čaká sa JSON so zoznamom snímok).");
+  const pred = repStatNastavenie(REP.profilNavrh);
+  if (pred && (pred.snimky.length || (pred.ciselnik || []).length) && !confirm("Nahradiť doterajšie nastavenie štatistík nastavením zo súboru „" + f.name + "“? Platí po uložení profilu.")) return;
+  // položky a miery, ktoré súbory programu majú a nastavenie nie, sa doplnia na koniec číselníka
+  REP.profilNavrh.statistiky = REP.profilStat ? repStatNavrh(REP.profilStat, S) : S;
+  const mam = new Set(((REP.profilStat && REP.profilStat.tabulky) || []).map(x => x.kluc)), chyba = REP.profilStat ? [...repStatPouziteTabulky(S)].filter(k => !mam.has(k)) : [];
+  repPrekresli();
+  alert("Načítané: " + S.snimky.length + " " + repSk(S.snimky.length, "snímka", "snímky", "snímok") + ", " + S.ciselnik.length + " položiek číselníka." + (chyba.length ? " Tabuľky, ktoré súbory programu nemajú: " + chyba.join(", ") + " — snímky nad nimi budú prázdne." : "") + " Nastavenie platí po uložení profilu.");
 }
 function repStatZrus(){ if (confirm("Zrušiť vlastné nastavenie štatistík? Report potom pôjde podľa automatického návrhu zo súborov; číselník a zloženie snímok sa stratia po uložení profilu.")) { delete REP.profilNavrh.statistiky; repPrekresli(); } }
 function repStatSnimkaPridaj(){ const S = repStatS(), t = ((REP.profilStat && REP.profilStat.tabulky) || [])[0]; S.snimky.push({ kluc: repStatNovyKluc(S), typ: "rebricek", nazov: "Nová snímka", zap: true, tabulka: t ? t.kluc : "", dlazdice: [], podla: "polozky", max: 12 }); repPrekresli(); }
@@ -8042,14 +8382,19 @@ function repStatProfilHtml(P, pis){
   const O = REP.profilStat, T = (O && O.tabulky) || [], S = repStatNastavenie(P), zam = pis ? "" : " disabled";
   const hlava = '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Štatistiky</b><div class="csub" style="margin:2px 0 6px">Snímky z nahratých štatistických dát (počty po dňoch, týždňoch alebo položkách). Čo čísla znamenajú, hovorí toto nastavenie: krátke názvy položiek, skupiny a zloženie snímok. ' +
     (T.length ? "Program má " + T.length + " " + repSk(T.length, "tabuľku", "tabuľky", "tabuliek") + ": " + esc(T.map(t => t.harok + " (" + (REP_STAT_TVAR[t.tvar] || t.tvar) + ")").join(", ")) + "." : "Program zatiaľ štatistické dáta nemá — nahrajte súbor XLSX v časti Vstupy.") + "</div>";
-  if (!S) return hlava + (T.length ? '<div class="csub" style="margin:0 0 6px">Bez vlastného nastavenia ide report podľa automatického návrhu zo súborov.</div>' + (pis ? '<button class="aabtn" onclick="repStatNavrhni()">Navrhnúť zo súborov a upraviť</button>' : "") : "") + "</div>";
   const tabOpt = (k, prazdna) => (prazdna ? '<option value="">' + prazdna + "</option>" : "") + T.map(t => '<option value="' + esc(t.kluc) + '"' + (t.kluc === k ? " selected" : "") + ">" + esc(t.harok) + "</option>").join("") + (k && !T.some(t => t.kluc === k) ? '<option value="' + esc(k) + '" selected>' + esc(k) + " — v súboroch nie je</option>" : "");
   const sel = (moz, v) => Object.entries(moz).map(([k, t]) => '<option value="' + k + '"' + (k === v ? " selected" : "") + ">" + esc(t) + "</option>").join("");
   const miery = (cesta, tab, vybrane) => { const M = repStatMieryTabulky(tab); return M.length < 2 ? "" : '<span class="csub" style="margin:0">miery:</span> ' + M.map((m, k) => '<label style="display:inline-flex;gap:3px;align-items:center;margin:0 8px 0 0"><input type="checkbox"' + ((vybrane || []).includes(m) ? " checked" : "") + zam + ' onchange="repStatMiera(\'' + cesta + "'," + k + ',this.checked)">' + esc(m) + "</label>").join("") + '<span class="csub" style="margin:0">(nič = všetky)</span>'; };
   // Podiel: z čoho sa ráta — z celku tabuľky, alebo z inej miery (úspešnosť: odoslané z prijatých).
   const menovatel = (cesta, tab, z) => { const M = repStatMieryTabulky(tab), v = repNorm((z && (z.miery || [])[0]) || ""); return M.length < 2 ? "" : '<label style="display:inline-flex;gap:4px;align-items:center;margin:0">z <select aria-label="Podiel z čoho"' + zam + ' onchange="repStatMenovatel(\'' + cesta + '\', this.selectedIndex)"><option>celku tabuľky</option>' + M.map(m => "<option" + (v && repNorm(m) === v ? " selected" : "") + ">" + esc("miery " + m) + "</option>").join("") + "</select></label>"; };
+  // Pomer: miera, ku ktorej sa ostatné pomeriavajú (prijaté → z toho odoslané). Vybrané miery snímky sú potom časti.
+  const zaklad = (cesta, s) => { const M = repStatMieryTabulky(s.tabulka), v = repNorm((s.zaklad || [])[0] || ""); return M.length < 2 ? "" : '<label style="display:inline-flex;gap:4px;align-items:center;margin:0 10px 0 0" title="Pruh ukáže, koľko z tejto miery tvoria vybrané miery snímky (napr. z prijatých odoslané)">v pomere k <select aria-label="Pomer k miere"' + zam + ' onchange="repStatZaklad(\'' + cesta + '\', this.selectedIndex)"><option>— bez pomeru —</option>' + M.map(m => "<option" + (v && repNorm(m) === v ? " selected" : "") + ">" + esc(m) + "</option>").join("") + "</select></label>"; };
+  const rozmery = T.filter(t => t.tvar === "rozmery");
+  const subor = pis ? '<button class="aabtn" title="Stiahne nastavenie štatistík ako súbor JSON" onclick="repStatExport()">⬇ Nastavenie do súboru</button>' : "";
+  const zoSuboru = pis ? '<label class="aabtn" style="cursor:pointer" title="Načíta nastavenie štatistík zo súboru JSON (názvy, skupiny, snímky)">⬆ Nastavenie zo súboru<input type="file" accept=".json,application/json" style="display:none" onchange="repStatImportNastavenia(this)"></label>' : "";
+  if (!S) return hlava + (T.length ? '<div class="csub" style="margin:0 0 6px">Bez vlastného nastavenia ide report podľa automatického návrhu zo súborov.</div>' + (pis ? '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="aabtn" onclick="repStatNavrhni()">Navrhnúť zo súborov a upraviť</button>' + zoSuboru + "</div>" : "") : "") + "</div>";
   const skupiny = [...new Set((S.ciselnik || []).map(x => String(x.skupina || "").trim()).filter(Boolean))];
-  const cis = (S.ciselnik || []).map((x, i) => '<tr><td class="csub" style="margin:0">' + esc(x.zdroj) + '</td><td><input value="' + esc(x.nazov || "") + '" maxlength="80" style="width:100%"' + zam + ' onchange="repStatNastav(\'ciselnik.' + i + "','nazov',this.value.trim())\"></td>" +
+  const cis =(S.ciselnik || []).map((x, i) => '<tr><td class="csub" style="margin:0">' + esc(x.zdroj) + '</td><td><input value="' + esc(x.nazov || "") + '" maxlength="80" style="width:100%"' + zam + ' onchange="repStatNastav(\'ciselnik.' + i + "','nazov',this.value.trim())\"></td>" +
     '<td><input value="' + esc(x.skupina || "") + '" maxlength="60" list="repStatSkupiny" style="width:100%"' + zam + ' onchange="repStatNastav(\'ciselnik.' + i + "','skupina',this.value.trim(),true)\"></td>" +
     '<td><input type="number" value="' + esc(x.poradie == null ? "" : x.poradie) + '" style="width:70px"' + zam + ' onchange="repStatNastav(\'ciselnik.' + i + "','poradie',this.value===''?null:+this.value)\"></td></tr>").join("");
   const mie = (S.miery || []).map((x, i) => '<tr><td class="csub" style="margin:0">' + esc(x.zdroj) + '</td><td><input value="' + esc(x.nazov || "") + '" maxlength="60" style="width:100%"' + zam + ' onchange="repStatNastav(\'miery.' + i + "','nazov',this.value.trim())\"></td></tr>").join("");
@@ -8058,6 +8403,9 @@ function repStatProfilHtml(P, pis){
     const dl = (s.dlazdice || []).map((d, j) => '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:3px 0"><input value="' + esc(d.popis || "") + '" maxlength="60" style="width:200px" aria-label="Popis dlaždice"' + zam + ' onchange="repStatNastav(\'' + c + ".dlazdice." + j + "','popis',this.value.trim())\">" +
       '<select aria-label="Ukazovateľ"' + zam + ' onchange="repStatNastav(\'' + c + ".dlazdice." + j + "','typ',this.value,true)\">" + sel(REP_STAT_UKAZ, d.typ || "sucet") + "</select>" +
       '<select aria-label="Tabuľka dlaždice"' + zam + ' onchange="repStatNastav(\'' + c + ".dlazdice." + j + "','tabulka',this.value,true)\">" + tabOpt(d.tabulka || s.tabulka) + "</select>" + miery(c + ".dlazdice." + j, d.tabulka || s.tabulka, d.miery) + (d.typ === "podiel" ? menovatel(c + ".dlazdice." + j, d.tabulka || s.tabulka, d.z) : "") +
+      '<input value="' + esc(d.pozn || "") + '" maxlength="90" style="width:230px" placeholder="text pod číslom (prázdne = obdobie)" aria-label="Text pod číslom"' + zam + ' onchange="repStatNastav(\'' + c + ".dlazdice." + j + "','pozn',this.value.trim())\">" +
+      '<label style="display:inline-flex;gap:3px;align-items:center;margin:0" title="Dlaždica ide aj na stranu Súhrn (report len zo štatistík). Keď nie je označená žiadna, ide prvá dlaždica každej snímky."><input type="checkbox"' + (d.suhrn ? " checked" : "") + zam + ' onchange="repStatNastav(\'' + c + ".dlazdice." + j + "','suhrn',this.checked)\">do súhrnu</label>" +
+      (repStatAj(d).length ? '<span class="csub" style="margin:0" title="Súčet aj z ďalších tabuliek — upravuje sa v súbore nastavenia">+ ' + repStatAj(d).length + " " + repSk(repStatAj(d).length, "tabuľka", "tabuľky", "tabuliek") + "</span>" : "") +
       (pis ? '<button class="aabtn" title="Odobrať dlaždicu" onclick="repStatDlazdicaOdober(' + i + "," + j + ')">✕</button>' : "") + "</div>").join("");
     return '<div style="border-top:1px solid var(--line);padding:8px 0"><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
       '<input type="checkbox" title="Snímka je v reporte"' + (s.zap !== false ? " checked" : "") + zam + ' onchange="repStatNastav(\'' + c + "','zap',this.checked)\">" +
@@ -8067,8 +8415,10 @@ function repStatProfilHtml(P, pis){
       (pis ? '<button class="aabtn" title="Vyššie"' + (i ? "" : " disabled") + ' onclick="repStatSnimkaPosun(' + i + ',-1)">▲</button><button class="aabtn" title="Nižšie"' + (i < S.snimky.length - 1 ? "" : " disabled") + ' onclick="repStatSnimkaPosun(' + i + ',1)">▼</button><button class="aabtn" title="Odobrať snímku" onclick="repStatSnimkaOdober(' + i + ')">✕</button>' : "") + "</div>" +
       '<div style="margin:4px 0 0 24px">' + miery(c, s.tabulka, s.miery) +
       (s.typ === "prehlad" ? ' <label style="display:inline-flex;gap:3px;align-items:center;margin:0 10px 0 0"><input type="checkbox"' + ((s.graf || {}).poMierach ? " checked" : "") + zam + ' onchange="repStatNastav(\'' + c + ".graf','poMierach',this.checked)\">graf delený po mierach</label>" +
-        '<label style="display:inline-flex;gap:4px;align-items:center;margin:0">tabuľka vedľa grafu <select' + zam + ' onchange="repStatNastav(\'' + c + "','tabulkaVedla',this.value)\">" + tabOpt(s.tabulkaVedla || "", "— žiadna —") + "</select></label>" : "") +
+        '<label style="display:inline-flex;gap:4px;align-items:center;margin:0 10px 0 0">tabuľka vedľa grafu <select' + zam + ' onchange="repStatNastav(\'' + c + "','tabulkaVedla',this.value)\">" + tabOpt(s.tabulkaVedla || "", "— žiadna —") + "</select></label>" +
+        (rozmery.length ? '<label style="display:inline-flex;gap:4px;align-items:center;margin:0" title="Stĺpec týždňa sa rozdelí podielmi z tabuľky tých istých položiek podľa rozmerov — prepočet, graf to pod sebou povie">stĺpce rozdeliť podľa <select' + zam + ' onchange="repStatNastav(\'' + c + ".graf','rozdel',this.value)\">" + '<option value="">— nedeliť —</option>' + rozmery.map(t => '<option value="' + esc(t.kluc) + '"' + ((s.graf || {}).rozdel === t.kluc ? " selected" : "") + ">" + esc(t.harok) + "</option>").join("") + "</select></label>" : "") : "") +
       (s.typ === "rebricek" ? ' <label style="display:inline-flex;gap:4px;align-items:center;margin:0 10px 0 0">pruhy podľa <select' + zam + ' onchange="repStatNastav(\'' + c + "','podla',this.value)\">" + sel({ polozky: "položiek", skupiny: "skupín", miery: "mier" }, s.podla || "polozky") + "</select></label>" +
+        zaklad(c, s) +
         '<label style="display:inline-flex;gap:4px;align-items:center;margin:0">najviac pruhov <input type="number" min="3" max="14" value="' + esc(s.max || 12) + '" style="width:60px"' + zam + ' onchange="repStatNastav(\'' + c + "','max',+this.value||12)\"></label>" : "") +
       '<div style="margin-top:4px"><span class="csub" style="margin:0">Dlaždice (najviac 5):</span>' + dl + (pis ? '<button class="aabtn" style="margin-top:2px" onclick="repStatDlazdicaPridaj(' + i + ')">+ dlaždica</button>' : "") + "</div></div></div>";
   }).join("");
@@ -8079,6 +8429,7 @@ function repStatProfilHtml(P, pis){
     (mie ? '<details style="margin:4px 0"><summary><b>Názvy mier</b> <span class="csub" style="margin:0">' + S.miery.length + " — stĺpce súboru pod vlastným názvom</span></summary>" + '<table style="width:100%"><tr class="csub"><th>Názov v súbore</th><th>Názov v reporte</th></tr>' + mie + "</table></details>" : "") +
     '<div style="margin-top:6px"><b>Snímky</b>' + (snimky || '<div class="csub">Zatiaľ žiadna snímka.</div>') + "</div>" +
     (pis ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px"><button class="aabtn" onclick="repStatSnimkaPridaj()">+ Pridať snímku</button>' + (T.length ? '<button class="aabtn" title="Doplní do číselníka položky a miery, ktoré v ňom ešte nie sú; snímky nemení" onclick="repStatNavrhni()">Doplniť číselník zo súborov</button>' : "") +
+      (T.length ? '<button class="aabtn" title="Zloží snímky nanovo z tvaru tabuliek v súboroch; číselník a názvy mier ostanú" onclick="repStatNavrhni(true)">Navrhnúť snímky nanovo</button>' : "") + subor + zoSuboru +
       '<button class="aabtn" onclick="repStatZrus()">Zrušiť vlastné nastavenie</button></div>' : "") + "</div>";
 }
 // Kontrola dát: tabuľky, z ktorých štatistiky počítajú, a nálezy nad nimi.
@@ -8105,11 +8456,11 @@ function repStatKomentarNastav(kluc, text, zdroj){
 function repStatUsudokHtml(K){
   if (!K.stat) return "";
   const us = ((REP.cyklusObsah.usudok || {}).stat) || {}, kom = us.komentare || {};
-  const reb = K.view.snimky.filter(s => s.typ === "statRebricek" && !s.chyba && s.graf);
+  const reb = K.view.snimky.filter(s => s.balik === "statistiky" && !s.chyba && s.graf && s.komentarAuto != null);   // rebríček aj prehľad s grafom
   return '<div class="card" style="padding:10px 14px;margin-bottom:10px"><b>Štatistiky</b><div class="csub" style="margin:2px 0 6px">Dáta do = deň, ku ktorému sa štatistiky rátajú. Prázdne = stav ku dňu reportu (' + esc(repDMR(REP.cyklus.stav_ku_dnu)) + "). Denné dáta sa orežú, neúplný posledný týždeň sa v grafe nekreslí.</div>" +
     '<div class="mfield" style="max-width:220px"><label>Dáta do</label><input type="date" value="' + esc(us.do || "") + '" onchange="repStatRez(this.value)"></div>' +
     reb.map(s => '<div style="margin-top:8px"><b>' + esc(s.nazov) + '</b> <span class="csub" style="margin:0">' + (REP_ZDROJ_TXT[(us.komentareZdroj || {})[s.statKluc]] ? "· " + esc(REP_ZDROJ_TXT[us.komentareZdroj[s.statKluc]]) + " " : "") + '— text bloku „Čo čísla hovoria“, riadok = odrážka. Prázdne = automatický text z dát.</span>' +
-      '<textarea rows="4" style="' + REP_TEXTAREA + '" placeholder="' + esc(repStatKomentar(s.graf)) + '" onchange="repStatKomentarNastav(\'' + esc(s.statKluc) + '\', this.value)">' + esc(kom[s.statKluc] || "") + "</textarea></div>").join("") + "</div>";
+      '<textarea rows="4" style="' + REP_TEXTAREA + '" placeholder="' + esc(s.komentarAuto) + '" onchange="repStatKomentarNastav(\'' + esc(s.statKluc) + '\', this.value)">' + esc(kom[s.statKluc] || "") + "</textarea></div>").join("") + "</div>";
 }
 function repStatVHlavnom(zap){ const vy = REP.cyklusObsah.vyber = REP.cyklusObsah.vyber || {}; vy.statVHlavnom = !!zap; repPrekresli(); }
 function repStatStrany(K){ return repLayout(K.view, K.tema, null, { balik: "statistiky" }); }
@@ -8137,10 +8488,16 @@ function repStatNavrhStavu(obsah){
 }
 // Automatický súhrn: veta za snímku z jej dlaždíc — tie isté čísla ako na strane.
 function repStatNaratiV(snimky, stat){
-  const r = [];
+  const r = [], oznacene = (snimky || []).some(s => !s.chyba && !s.vyvoj && (s.dlazdice || []).some(d => d.suhrn));
+  const veta = d => d.popis + ": " + d.hodnota + (d.sub ? " (" + d.sub + ")" : "") + (d.zmena ? " · zmena " + d.zmena : "");
   for (const s of snimky || []) {
     if (r.length >= 6) break;
     if (s.chyba || s.vyvoj || !(s.dlazdice || []).length) continue;
+    if (oznacene) {                                                  // dlaždice „do súhrnu“: číslo s vysvetlením a vývoj tej istej snímky
+      const v = s.dlazdice.filter(d => d.suhrn), tr = s.dlazdice.find(d => d.tyzdnov != null && d.cislo != null && !d.suhrn);
+      if (v.length) r.push(v.map(veta).join("; ") + (tr ? ". Vývoj: " + tr.hodnota + " — " + tr.sub : "") + ".");
+      continue;
+    }
     r.push(s.nazov + ": " + s.dlazdice.slice(0, 3).map(d => d.popis + " " + d.hodnota + (d.zmena ? " (" + d.zmena + ")" : "")).join(", ") + ".");
   }
   if (!r.length) return "Report nemá štatistické snímky s ukazovateľmi.";
@@ -8153,7 +8510,10 @@ function repStatNaratiV(snimky, stat){
 function repStatSuhrnSnimka(stat, snimky, usudok, profil, zahrnuta){
   const M = stat.model, us = usudok || {}, pouzite = repStatPouziteTabulky(stat.nastavenie);
   const zProfilu = ((profil && profil.kpi) || []).filter(k => k && k.typ === "stat" && k.zap !== false).map(k => repStatKpi(k, stat));
-  const dl = zProfilu.length ? zProfilu : (snimky || []).filter(s => !s.chyba && !s.vyvoj && (s.dlazdice || []).length).map(s => Object.assign({}, s.dlazdice[0], { sub: s.nazov }));
+  // ten istý ukazovateľ (popis aj hodnota) z viacerých snímok ide do súhrnu raz
+  const sDl = (snimky || []).filter(s => !s.chyba && !s.vyvoj && (s.dlazdice || []).length), oznacene = sDl.some(s => s.dlazdice.some(d => d.suhrn));
+  const prve = [].concat(...sDl.map(s => (oznacene ? s.dlazdice.filter(d => d.suhrn) : s.dlazdice.slice(0, 1)).map(d => Object.assign({}, d, { sub: d.sub || s.nazov }))));
+  const dl = zProfilu.length ? zProfilu : prve.filter((d, i) => prve.findIndex(x => x.popis === d.popis && x.hodnota === d.hodnota) === i);
   const ruc = us.naratiV && String(us.naratiV.text || "").trim() ? String(us.naratiV.text).trim() : "";
   return { kluc: "stat:suhrn", typ: "statSuhrn", nazov: "Súhrn", zahrnuta, balik: "statistiky", vHlavnom: true, statKluc: "suhrn", dataDo: stat.rez, chyba: "", dlazdice: dl.slice(0, 5),
     naratiV: ruc || repStatNaratiV(snimky, stat), naratiVZdroj: ruc ? (us.naratiV.zdroj || "rucne") : "auto",
@@ -8173,7 +8533,7 @@ function repStatLenView(model, kontext){
 REP_LAYOUTY.statSuhrn = function(s, view, T){
   const A = repPrvky(T);
   let y = repStatHlava(A, T, s, view, 1);
-  if (s.dlazdice.length) { repDlazdice(A, T, s.dlazdice, y, 0.85, view.farby); y += 1.02; }
+  if (s.dlazdice.length) y = repStatDlazdice(A, T, s.dlazdice, y);
   const gw = REP_CW * 0.64, tx = REP_L + gw + 0.3, tw = REP_CW - gw - 0.3, h = REP_STAT_DOLE - y;
   A.rect(REP_L, y, gw, h, { fill: T.panel, r: T.rounded ? 0.08 : 0 });
   A.rect(REP_L, y, 0.06, h, { fill: T.accent });
@@ -8397,7 +8757,7 @@ function repStatAiVstup(K){
     if (!d || !typy[s.typ] || s.chyba || s.vyvoj || s.zahrnuta === false || snimky.length >= 12) continue;
     const z = { kluc: d.kluc, nazov: s.nazov, typ: typy[s.typ], dataDo: s.dataDo || null,
       ukazovatele: (s.dlazdice || []).map((u, j) => ({ i: j, nazov: u.popis, druh: ((d.dlazdice || [])[j] || {}).typ || "sucet", hodnota: u.cislo, zmena: u.delta == null ? null : u.delta })).filter(u => u.hodnota != null) };
-    if (s.typ === "statRebricek" && s.graf && s.graf.spolu) {
+    if (s.typ === "statRebricek" && s.graf && s.graf.spolu && !s.graf.pomer) {     // pomer k základu má iné „podiely“ než rebríček — modelu idú len jeho ukazovatele
       const G = s.graf, zn = n => mena[G.podla].has(n), R = z.rebricek = { podla: G.podla, spolu: G.spolu, pocet: G.pocet, bezZaznamu: G.nulove,
         top: G.pruhy.filter(p => !p.ostatne && zn(p.nazov)).slice(0, 8).map(p => ({ nazov: p.nazov, hodnota: p.v, podiel: p.pct, zmena: p.d == null ? null : p.d, nove: !!p.nove })) };
       if (G.zmena) R.zmena = { spolu: G.zmena.spolu.d, pred: G.zmena.spolu.pred, rast: G.zmena.rast.filter(x => zn(x.nazov)).slice(0, 3).map(x => ({ nazov: x.nazov, o: x.d })),
@@ -8409,9 +8769,10 @@ function repStatAiVstup(K){
 }
 // Text návrhu, v ktorom riadok = odrážka (komentár štatistík, súhrn štatistického reportu).
 function repAiRiadky(x, max){ return String(x == null ? "" : x).split("\n").map(r => r.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n").slice(0, max); }
-// Komentáre štatistík z odpovede modelu: len snímky rebríčka, ktoré report má.
+// Komentáre štatistík z odpovede modelu: len snímky s blokom „Čo čísla hovoria“
+// (rebríček a prehľad s grafom), ktoré report má.
 function repStatAiZOdpovede(n, K){
-  const reb = new Set(((K.view || {}).snimky || []).filter(s => s.typ === "statRebricek" && !s.chyba && s.graf).map(s => s.statKluc)), out = {};
+  const reb = new Set(((K.view || {}).snimky || []).filter(s => s.balik === "statistiky" && !s.chyba && s.graf && s.komentarAuto != null).map(s => s.statKluc)), out = {};
   for (const d of (n && Array.isArray(n.stat) ? n.stat : [])) { const k = String((d && d.snimka) || ""); if (reb.has(k) && !out[k]) { const t = repAiRiadky(d.komentar, 600); if (t) out[k] = t; } }
   return out;
 }
