@@ -4,7 +4,7 @@
 window.NAVODY_SNIMKY = {
  "b2b_report-reporting-1": {
   "d": {
-   "subor": "navody/b2b_report-reporting-1.d.231f1779.webp",
+   "subor": "navody/b2b_report-reporting-1.d.273bef20.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
@@ -17,7 +17,7 @@ window.NAVODY_SNIMKY = {
  },
  "b2b_report-reporting-2": {
   "d": {
-   "subor": "navody/b2b_report-reporting-2.d.bc07b6f4.webp",
+   "subor": "navody/b2b_report-reporting-2.d.09535bfd.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
@@ -30,33 +30,33 @@ window.NAVODY_SNIMKY = {
  },
  "b2b_report-reporting-3": {
   "d": {
-   "subor": "navody/b2b_report-reporting-3.d.8aa7114a.webp",
+   "subor": "navody/b2b_report-reporting-3.d.200a1cba.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
-    "x": 889,
+    "x": 891,
     "y": 186,
-    "w": 117,
+    "w": 115,
     "h": 37
    }
   }
  },
  "b2b_report-reporting-5": {
   "d": {
-   "subor": "navody/b2b_report-reporting-5.d.e4851ede.webp",
+   "subor": "navody/b2b_report-reporting-5.d.24f0bb1d.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
     "x": 267,
     "y": 281,
-    "w": 154,
+    "w": 158,
     "h": 37
    }
   }
  },
  "b2b_report-reporting-6": {
   "d": {
-   "subor": "navody/b2b_report-reporting-6.d.0d953583.webp",
+   "subor": "navody/b2b_report-reporting-6.d.44c6f643.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
@@ -67,9 +67,74 @@ window.NAVODY_SNIMKY = {
    }
   }
  },
+ "b2b_report-statistiky-1": {
+  "d": {
+   "subor": "navody/b2b_report-statistiky-1.d.88635511.webp",
+   "w": 1024,
+   "h": 600,
+   "ciel": {
+    "x": 794,
+    "y": 405,
+    "w": 199,
+    "h": 37
+   }
+  }
+ },
+ "b2b_report-statistiky-2": {
+  "d": {
+   "subor": "navody/b2b_report-statistiky-2.d.348f9a08.webp",
+   "w": 1024,
+   "h": 600,
+   "ciel": {
+    "x": 284,
+    "y": 290,
+    "w": 133,
+    "h": 20
+   }
+  }
+ },
+ "b2b_report-statistiky-3": {
+  "d": {
+   "subor": "navody/b2b_report-statistiky-3.d.b378ea51.webp",
+   "w": 1024,
+   "h": 600,
+   "ciel": {
+    "x": 267,
+    "y": 290,
+    "w": 211,
+    "h": 20
+   }
+  }
+ },
+ "b2b_report-statistiky-4": {
+  "d": {
+   "subor": "navody/b2b_report-statistiky-4.d.2bc90264.webp",
+   "w": 1024,
+   "h": 600,
+   "ciel": {
+    "x": 267,
+    "y": 292,
+    "w": 220,
+    "h": 15
+   }
+  }
+ },
+ "b2b_report-statistiky-5": {
+  "d": {
+   "subor": "navody/b2b_report-statistiky-5.d.4424f950.webp",
+   "w": 1024,
+   "h": 600,
+   "ciel": {
+    "x": 588,
+    "y": 281,
+    "w": 150,
+    "h": 37
+   }
+  }
+ },
  "b2b_report-verzie-1": {
   "d": {
-   "subor": "navody/b2b_report-verzie-1.d.abfce183.webp",
+   "subor": "navody/b2b_report-verzie-1.d.70b5d9c1.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
@@ -82,11 +147,11 @@ window.NAVODY_SNIMKY = {
  },
  "b2b_report-verzie-2": {
   "d": {
-   "subor": "navody/b2b_report-verzie-2.d.7826cd28.webp",
+   "subor": "navody/b2b_report-verzie-2.d.bf422b0b.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
-    "x": 583,
+    "x": 587,
     "y": 231,
     "w": 168,
     "h": 37
@@ -95,11 +160,11 @@ window.NAVODY_SNIMKY = {
  },
  "b2b_report-verzie-3": {
   "d": {
-   "subor": "navody/b2b_report-verzie-3.d.f4beb3f6.webp",
+   "subor": "navody/b2b_report-verzie-3.d.9bce815a.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
-    "x": 333,
+    "x": 337,
     "y": 231,
     "w": 149,
     "h": 37
@@ -108,7 +173,7 @@ window.NAVODY_SNIMKY = {
  },
  "b2b_report-vyhodnotenie-1": {
   "d": {
-   "subor": "navody/b2b_report-vyhodnotenie-1.d.0253c466.webp",
+   "subor": "navody/b2b_report-vyhodnotenie-1.d.521ca4f3.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
@@ -121,7 +186,7 @@ window.NAVODY_SNIMKY = {
  },
  "b2b_report-vyhodnotenie-2": {
   "d": {
-   "subor": "navody/b2b_report-vyhodnotenie-2.d.9f9baab0.webp",
+   "subor": "navody/b2b_report-vyhodnotenie-2.d.f308c75c.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
@@ -134,7 +199,7 @@ window.NAVODY_SNIMKY = {
  },
  "b2b_report-vyhodnotenie-3": {
   "d": {
-   "subor": "navody/b2b_report-vyhodnotenie-3.d.2abcb1db.webp",
+   "subor": "navody/b2b_report-vyhodnotenie-3.d.e569933a.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
@@ -147,7 +212,7 @@ window.NAVODY_SNIMKY = {
  },
  "b2b_report-zistenia-1": {
   "d": {
-   "subor": "navody/b2b_report-zistenia-1.d.2a4fdfbe.webp",
+   "subor": "navody/b2b_report-zistenia-1.d.dfa82c6a.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
@@ -160,11 +225,11 @@ window.NAVODY_SNIMKY = {
  },
  "b2b_report-zistenia-2": {
   "d": {
-   "subor": "navody/b2b_report-zistenia-2.d.aaa6ed2a.webp",
+   "subor": "navody/b2b_report-zistenia-2.d.dcac30f9.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
-    "x": 600,
+    "x": 596,
     "y": 186,
     "w": 125,
     "h": 37

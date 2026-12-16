@@ -1596,9 +1596,11 @@ b2b_vykaz: {
 // Samostatný modul od č. 305 (predtým záložka Pracovného výkazu). Prístup
 // ako B2B — na pozvánku (nvJeB2b). Snímky sú z vymysleného programu
 // (dev/navody/scenare/reporting.js nad dev/reporting/gen_vzorka.js).
+// Modul Štatistiky (superdash) je iná vec než štatistiky v reporte: v texte sa
+// preto píšu malým písmenom a veľkým len v presnom názve tlačidla (test_navody).
 b2b_report: {
-  vJednejVete: "Zostaviť roadmapu a QA report programu z plánu MS Project a registrov",
-  uvod: "Program je plán v MS Project s registrami — Issue Log, Commitment Tracker, Dependency Log a register zistení. Program sa otvára zoznamom <b>reportov</b> — každý je k stavu ku dňu a pamätá si súbory, z ktorých vznikol. Rozpracovaný report má kroky kontrola dát, úsudok, náhľad a export. Reporting patrí projektu B2B a vidia ho jeho členovia.",
+  vJednejVete: "Zostaviť roadmapu, QA report a štatistiky programu z plánu MS Project, registrov a počtov v Exceli",
+  uvod: "Program je plán v MS Project s registrami — Issue Log, Commitment Tracker, Dependency Log a register zistení —, prípadne aj so štatistickými dátami z Excelu. Program sa otvára zoznamom <b>reportov</b> — každý je k stavu ku dňu a pamätá si súbory, z ktorých vznikol. Rozpracovaný report má kroky kontrola dát, úsudok, náhľad a export. Reporting patrí projektu B2B a vidia ho jeho členovia.",
   ulohy: [
     {
       id: "reporting",
@@ -1607,7 +1609,7 @@ b2b_report: {
       kroky: [
         { text: "V module <b>Reporting</b> vyberte projekt, napíšte názov a kód programu a ťuknite na <b>Založiť</b> — program zakladá správca projektu.", tlacidlo: "Založiť", snimka: "b2b_report-reporting-1" },
         { text: "Otvorte program, ťuknite na <b>Nahrať plán</b> a vyberte plán z MS Project (súbor .mpp alebo XML; dá sa aj pretiahnuť na kartu). Skontrolujte navrhnuté fázy, oblasti a cieľový termín a ťuknite na <b>Uložiť profil</b>.", tlacidlo: "Uložiť profil", snimka: "b2b_report-reporting-2" },
-        { text: "Ťuknite na <b>+ Nový report</b>. Na jednej obrazovke skontrolujte stav ku dňu (návrh je zo súboru plánu), súbory — oranžový čip <b>nezmenený</b> znamená ten istý súbor ako minule, novší nahráte priamo tu — a s čím report porovnať. Ťuknite na <b>Vytvoriť report</b> a v kroku <b>Kontrola dát</b> si pozrite, čo v pláne a registroch nesedí.", tlacidlo: "+ Nový report" },
+        { text: "Ťuknite na <b>+ Nový report</b>. Na jednej obrazovke skontrolujte stav ku dňu (návrh je zo súboru plánu), súbory — oranžový čip <b>nezmenený</b> znamená ten istý súbor ako minule, novší nahráte priamo tu — a s čím report porovnať. Ťuknite na <b>Vytvoriť report</b> a v kroku <b>Kontrola dát</b> si pozrite, čo v pláne a registroch nesedí.", tlacidlo: "+ Nový report", snimka: "b2b_report-reporting-3" },
         { text: "V kroku <b>Úsudok</b> potvrďte alebo zmeňte hodnotenie RAG — farba iná než návrh z dát potrebuje dôvod — a v tabuľke Issue Logu označte kľúčové otázky ★. Pri dlhom registri pomôže hľadanie a filter priority či stavu.", snimka: "b2b_report-reporting-6" },
         { text: "V kroku <b>Náhľad a výber</b> odznačte strany a oblasti, ktoré do reportu nepatria — pri strane alebo v náhľade <b>⛶ Cez celú obrazovku</b> — a vyberte dlaždice na strane Prehľad. V kroku <b>Export</b> stiahnite <b>⬇ Roadmapa (PPTX)</b>, QA report, PDF, HTML alebo dáta v XLSX, prípadne e-mail pre Outlook s prílohami. Keď report odišiel, ťuknite na <b>Uzavrieť report</b>.", tlacidlo: "⬇ Roadmapa (PPTX)", snimka: "b2b_report-reporting-5" },
       ],
@@ -1621,6 +1623,8 @@ b2b_report: {
           html: "<p>Report šablóny Analytický projekt vie čerpanie človekodní čítať z Excelu <b>Človekodni expertov</b>: jeden hárok s hlavičkou <b>Mesiac · Výstup / oblasť · stĺpec na každého experta · spolu</b> a pod ňou bloky mesiacov — názov mesiaca v prvom stĺpci (aj zlúčený cez riadky oblastí; rok z rozsahu v zátvorke, napr. „(1.12.-31.12.2026)“, alebo z poradia mesiacov) a v riadkoch oblasti s človekodňami expertov. Riadok nad hlavičkou môže niesť plán MD na experta, stĺpec „Plán…“ za expertmi plán MD na oblasť. Súčtové riadky a stĺpce appka nečíta, súčty ráta sama. Súbor nahráte ako ostatné vstupy (appka ho rozpozná) a vyberiete v Súboroch reportu.</p><p>Strana <b>Čerpanie MD</b> potom ukáže za jeden mesiac <b>oblasti v riadkoch a expertov v stĺpcoch</b> — len oblasti, ktorým sa v mesiaci niekto venoval —, s posledným stĺpcom Spolu a riadkom Spolu za mesiac. Mesiac je predvolene posledný mesiac súboru do stavu ku dňu a zmeníte ho v kroku Úsudok → Čerpanie človekodní. Pás hore porovná čerpanie od začiatku s limitom (limit z profilu, z registra, inak súčet plánu oblastí). So súborom sa hodiny z Pracovného výkazu v reporte nepoužijú; pravidelné dodávky idú na vlastnú stranu.</p><p>Ten istý súbor je aj vstupom <b>Pracovného výkazu</b>. V záložke <b>Objednávky</b> tlačidlo <b>＋ Zo súboru človekodní (XLSX)</b> predvyplní objednávku z vybraného mesiaca: stĺpec experta = pozícia zmluvy (appka ju navrhne podľa názvu, zmeníte ju vo výbere), človekodni × hodiny človekodňa projektu = ČH na experta, obdobie z rozsahu pri mesiaci. Tabuľka v e-maile takej objednávky má v riadkoch oblasti súboru a v stĺpcoch pozície (ČH), pod nimi spolu ČH, cenu a sumu; keď v editore zmeníte hodiny alebo expertov, e-mail sa vráti k tabuľke po pozíciách. Činnosti expertov doplníte v editore. Objednávku skontrolujete v editore a uložíte ako koncept. V záložke <b>Tím</b> tlačidlo <b>⬆ Zo súboru človekodní (XLSX)</b> vytvorí záznamy zobrazeného mesiaca: človekodni experta sa rozložia rovnomerne na jeho voľné pracovné dni ako záznamy bez času s oblasťou v popise (oblasť s názvom aktivity dostane tú aktivitu). Deň, ktorý už hodiny má, sa nemení; keď voľných dní nie je dosť, deň dostane viac hodín a okno to povie. Opakovaný import nahradí len záznamy z tohto importu. Za kolegu s účtom zapisuje správca alebo Management a support.</p>" },
         { nadpis: "Zmeny od minula a trend",
           html: "<p>Nový report sa predvolene porovná s plánom predošlého reportu — po identifikátoroch úloh a k stavu ku dňu každej snímky; pri zakladaní môžete vybrať iný starší report alebo porovnanie vypnúť. Strany <b>Čo sa zmenilo od minula</b>, <b>Podstatné zmeny v projekte</b> a <b>Trend míľnikov</b> ukážu posunuté, novo oneskorené a dokončené míľniky a poklesy postupu; QA report pridá zmeny v registroch. Inú staršiu snímku plánu alebo registrov a body trendu zmeníte v reporte tlačidlom <b>Porovnanie a trend</b> nad krokmi.</p><p>Pevný bod — <b>baseline</b> — vyberiete v profile programu ako jednu z nahratých snímok plánu. Strana <b>Sklz proti baseline</b> ukáže, o koľko sa fázové míľniky oblastí posunuli proti nej; plán v MS Projecte vlastnú baseline mať nemusí.</p>" },
+        { nadpis: "Štatistiky v reporte",
+          html: "<p>Počty z Excelu — napríklad podania po týždňoch a službách, forma podania alebo notifikácie po dňoch — pridá report ako vlastné strany s dlaždicami a grafmi a ako samostatný súbor: [[navod:b2b_report/statistiky|ako pridať do reportu štatistiky]].</p>" },
         { nadpis: "Finančný report",
           html: "<p>V kroku Úsudok pridáte finančný report — zložky rozpočtu so sumami a farbami. Strana ukáže rozpad v koláčovom grafe; keď celok nesedí so súčtom zložiek, rozdiel svieti červeno. Sumy appka nepredvypĺňa, do nového reportu ich prenesie na prepísanie a jazykovému modelu ich neposiela.</p>" },
         { nadpis: "Hodnotenie QA",
@@ -1654,6 +1658,39 @@ b2b_report: {
       ],
     },
     {
+      id: "statistiky",
+      nazov: "Pridať do reportu štatistiky",
+      kedy: "Program má popri pláne aj počty z prevádzky — podania po týždňoch a službách, formu podania, notifikácie po dňoch — a do reportu ich doteraz niekto prepisoval z Excelu ručne.",
+      kroky: [
+        { text: "V programe otvorte záložku <b>Vstupy a registre</b> a pri riadku <b>Štatistické dáta</b> ťuknite na <b>Nahrať</b> — vyberte jeden alebo viac súborov XLSX naraz. Ďalší súbor neskôr pridáte tlačidlom <b>Pridať alebo vymeniť súbor</b>.", tlacidlo: "Pridať alebo vymeniť súbor", snimka: "b2b_report-statistiky-1",
+          tip: "Všetky nahraté súbory tvoria jeden vstup: nový súbor sa k nim pridá a vymení len hárok s rovnakým názvom." },
+        { text: "V záložke <b>Nastavenie programu</b> ťuknite na <b>Upraviť profil</b> a v karte štatistík na <b>Navrhnúť zo súborov a upraviť</b>. V číselníku dajte položkám krátke názvy a skupiny, skontrolujte snímky a ich dlaždice a ťuknite na <b>Uložiť profil</b>.", tlacidlo: "Navrhnúť zo súborov a upraviť", snimka: "b2b_report-statistiky-2",
+          tip: "Rovnaký krátky názov zlúči viac položiek do jednej — napríklad starú a novú verziu toho istého formulára." },
+        { text: "Založte report tlačidlom <b>+ Nový report</b> — štatistické dáta si vezme sám; do rozpracovaného reportu ich pridáte cez <b>Zmeniť súbory</b>. V kroku <b>Kontrola dát</b> si pozrite kartu štatistík: súčty ráta report z riadkov a upozorní, keď súčet v súbore nesedí alebo položka nie je v číselníku.", tlacidlo: "Zmeniť súbory", snimka: "b2b_report-statistiky-3" },
+        { text: "V kroku <b>Úsudok</b> nastavte v karte štatistík <b>Dáta do</b> — deň, ku ktorému sa čísla rátajú; prázdne pole znamená stav ku dňu reportu. Pod ním môžete pri každej snímke s grafom prepísať text bloku „Čo čísla hovoria“; prázdne pole nechá automatický text z dát.", tlacidlo: "Dáta do", snimka: "b2b_report-statistiky-4" },
+        { text: "V kroku <b>Náhľad a výber</b> rozhodnite prepínačom <b>Štatistiky aj v hlavnom reporte</b>, či ich strany pôjdu aj na koniec hlavného reportu. V kroku <b>Export</b> stiahnite <b>⬇ Štatistiky (PPTX)</b> alebo <b>⬇ Štatistiky (PDF)</b> — vlastný súbor vznikne vždy.", tlacidlo: "⬇ Štatistiky (PPTX)", snimka: "b2b_report-statistiky-5" },
+      ],
+      tip: "Čo čísla znamenajú — krátke názvy, skupiny a zloženie snímok — je nastavenie programu, nie jedného reportu: platí pre každý ďalší report a dá sa stiahnuť do súboru a načítať v inom programe.",
+      podrobnosti: [
+        { nadpis: "Aké súbory appka prečíta",
+          html: "<p>Súbor XLSX s počtami. Hárok appka spozná podľa tvaru, nie podľa názvu: položky po týždňoch (hlavička z čísel týždňov), položky podľa rozmerov (napríklad forma podania), denný rad so stĺpcom dátumov a denný rad s dvojriadkovou hlavičkou, kde prvý riadok je položka a druhý miera. Súčtové riadky a stĺpce nečíta ako dáta — súčty ráta z riadkov a so súborom ich len porovná. Pomlčka v bunke znamená „ešte nespustené“, nie nulu. Hárok bez tabuľky s počtami preskočí a pri vstupe to napíše. Súbory môžete aj pretiahnuť do poľa nad vstupmi — že ide o štatistické dáta, appka rozpozná.</p>" },
+        { nadpis: "Viac súborov, jeden vstup",
+          html: "<p>Vstup štatistík je jeden a skladá sa zo všetkých nahratých súborov — pri vstupe vidíte, ktoré to sú a aké hárky nesú. Ďalší súbor sa pridá; hárok s rovnakým názvom nahradí staršiu tabuľku ako novšia verzia tých istých dát. Keď je rovnomenný hárok v dvoch súboroch nahratých naraz, appka na to upozorní a ostane len z jedného — premenujte hárok v jednom z nich a nahrajte oba znova. Každé nahratie je nová verzia vstupu pod <b>História verzií</b>; report si pamätá tú, z ktorej vznikol.</p>" },
+        { nadpis: "Číselník, miery a snímky",
+          html: "<p>Číselník dáva položkám zo súboru krátky názov, skupinu a poradie; názvy mier premenujú stĺpce súboru. Snímka je <b>Prehľad</b> (dlaždice, stĺpcový graf po týždňoch a tabuľka vedľa neho), <b>Tabuľka položiek</b> (medzisúčty skupín a položky pod nimi) alebo <b>Rebríček</b> (pruhy zostupne podľa položiek, skupín alebo mier, voliteľne v pomere k inej miere — napríklad koľko z prijatých sa odoslalo). Dlaždíc je na snímke najviac päť: súčet, podiel v %, priemer na pracovný deň alebo týždeň, posledné úplné obdobie, vývoj posledných týždňov a počet položiek. Rôzne miery denného radu sa nesčítajú — dlaždica alebo snímka si vyberie, ktoré ráta.</p><p>Bez vlastného nastavenia ide report podľa automatického návrhu zo súborov. <b>Doplniť číselník zo súborov</b> pridá položky a miery, ktoré v číselníku chýbajú, a snímky nechá; <b>Navrhnúť snímky nanovo</b> ich zloží znova z tvaru tabuliek. <b>⬇ Nastavenie do súboru</b> a <b>⬆ Nastavenie zo súboru</b> prenesú nastavenie do iného programu.</p>" },
+        { nadpis: "Dáta do a neúplné týždne",
+          html: "<p>Denné dáta a týždne sa orežú k dňu <b>Dáta do</b>. Týždeň, ktorý dáta nepokrývajú celý, ostáva v súčtoch, ale graf v čase ho nekreslí a snímka to pod grafom napíše. Tabuľka bez času sa orezať nedá — keď nesie súčty po dátume reportu, Kontrola dát na to upozorní, rovnako ako na súbory, ktoré nekončia v ten istý deň.</p>" },
+        { nadpis: "Zmeny oproti minulému reportu",
+          html: "<p>Od druhého reportu ukážu dlaždice zmenu oproti predošlému reportu, ktorý štatistické dáta mal — je to ten istý výpočet nad jeho súbormi k jeho dňu „Dáta do“, s dnešným číselníkom. Podiel sa mení v percentuálnych bodoch; položka, ktorú minulý report nemal, je „nové“. Strana <b>Vývoj ukazovateľov</b> postaví vedľa seba až päť minulých reportov a tento. Keď sa porovnať nedá — minulý report tabuľku nemal, mal dáta od iného dňa alebo rovnaký či neskorší koniec dát —, zmena sa neukáže a Kontrola dát povie prečo.</p>" },
+        { nadpis: "Report len zo štatistík",
+          html: "<p>Program nemusí mať plán: v záložke Reporty nahráte súbory tlačidlom <b>Nahrať štatistiky</b> a tlačidlom <b>Nastaviť štatistiky</b> potvrdíte návrh snímok. Keď program plán má, obrazovka nového reportu ponúkne <b>Druh reportu</b> — <b>Úplný report</b> alebo <b>Len štatistiky</b>, napríklad týždenne medzi mesačnými úplnými reportmi. Taký report má stranu Súhrn a snímky štatistík, stav ku dňu navrhne appka z posledného dňa dát a porovnáva sa s predošlým reportom, ktorý štatistické dáta mal. Na jeden deň môže mať program jeden report.</p>" },
+        { nadpis: "Návrh komentárov modelom",
+          html: "<p>Keď profil programu povoľuje návrh textov, tlačidlo <b>Navrhnúť texty</b> v kroku Úsudok navrhne aj komentáre k snímkam štatistík. Model dostane len čísla snímok s názvami položiek, skupín a mier z číselníka v profile — nie súbory, denné rady ani položky mimo číselníka. Kým program ide podľa automatického návrhu bez uloženého nastavenia, zo štatistík modelu nejde nič. Prevzatý komentár je označený ako AI návrh.</p>" },
+        { nadpis: "Kde všade sa štatistiky objavia",
+          html: "<p>Vlastný súbor PowerPoint a PDF, časť v HTML reporte, hárky s ukazovateľmi, položkami a dátami v čase v XLSX, príloha e-mailu pre Outlook a po uzavretí reportu Výstupy projektu. PDF celého reportu ich nesie raz. Ukazovateľ snímky sa dá dať aj ako dlaždica na stranu Prehľad — v kroku Náhľad a výber ho nájdete medzi metrikami dlaždíc.</p>" },
+      ],
+    },
+    {
       id: "vyhodnotenie",
       nazov: "Upraviť vyhodnotenie registrov",
       kedy: "Problém z Issue Logu sa nemá rátať do ukazovateľov, záväzok sa nespároval so správnou úlohou plánu, alebo appka nepozná zápis oblasti v registri.",
@@ -1675,7 +1712,7 @@ b2b_report: {
       nazov: "Upraviť register a jeho verzie",
       kedy: "V Issue Logu, Commitment Trackeri alebo Dependency Logu treba opraviť stav, doplniť problém alebo riadok vymazať — bez prepisovania Excelu. Registre vedie appka; Excel je ich vstup aj výstup.",
       kroky: [
-        { text: "Otvorte program a pri registri ťuknite na <b>Upraviť</b>. Otvorí sa jeho posledná verzia.", tlacidlo: "Upraviť", snimka: "b2b_report-verzie-1" },
+        { text: "Otvorte program, prejdite na záložku <b>Vstupy a registre</b> a pri registri ťuknite na <b>Upraviť</b>. Otvorí sa jeho posledná verzia.", tlacidlo: "Upraviť", snimka: "b2b_report-verzie-1" },
         { text: "Rozbaľte riadok a prepíšte bunky — stav, prioritu, termín, ďalšie kroky. <b>+ Nový riadok</b> pridá záznam, <b>Vymazať riadok</b> ho odoberie. Hotové uložte tlačidlom <b>Uložiť ako novú verziu</b>.", tlacidlo: "Uložiť ako novú verziu", snimka: "b2b_report-verzie-2" },
         { text: "Staršie verzie sú pod <b>História verzií</b> pri registri: kto a kedy ich uložil a koľko riadkov pribudlo, zmenilo sa a zmizlo. <b>Zobraziť</b> otvorí verziu na čítanie aj s rozdielom oproti poslednej; <b>Obnoviť túto verziu</b> z nej urobí novú.", tlacidlo: "Obnoviť túto verziu", snimka: "b2b_report-verzie-3" },
       ],
@@ -1692,7 +1729,7 @@ b2b_report: {
       nazov: "Viesť register zistení",
       kedy: "Dohľad kvality (QA) eviduje zistenia a odporúčania k programu. Register sa vedie v appke a QA report berie jeho aktuálny stav.",
       kroky: [
-        { text: "Otvorte program v module <b>Reporting</b> a pri Registri zistení ťuknite na <b>Otvoriť register</b>.", tlacidlo: "Otvoriť register", snimka: "b2b_report-zistenia-1" },
+        { text: "Otvorte program v module <b>Reporting</b>, prejdite na záložku <b>Vstupy a registre</b> a pri Registri zistení ťuknite na <b>Otvoriť register</b>.", tlacidlo: "Otvoriť register", snimka: "b2b_report-zistenia-1" },
         { text: "Ťuknite na <b>+ Nové zistenie</b>, vyplňte zistenie, závažnosť, odporúčanie a termín a ťuknite na <b>Uložiť</b>. Zistenia z Excelu pridáte cez <b>Import z Excelu</b>.", tlacidlo: "+ Nové zistenie", snimka: "b2b_report-zistenia-2" },
       ],
       tip: "Číslo zistenia (QA-01, QA-02…) dáva appka a po zrušení sa znova nepoužije. Import z Excelu pridá len zistenia s novým číslom — to, čo je v appke, neprepíše.",
