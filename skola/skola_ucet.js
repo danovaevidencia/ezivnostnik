@@ -40,8 +40,7 @@ const U={nacitava:false,sesia:null,email:'',uid:null,stav:null,offline:false,zar
 const avatar=a=>SKOLA_AVATARY[a]||'🦉';
 const skolaDnes=()=>skolaDen();
 const skolaProfily=()=>((U.stav&&U.stav.profily)||[]).filter(p=>!p.archiv);
-function skolaTemaNazov(predmet,tema){ const P_=SKOLA.predmety[predmet]; const T=P_&&P_.TOPICS[P_.TI[tema]]; return T?T.ic+' '+T.n:tema; }
-function skolaTypUlohy(kluc){ const s=String(kluc).split('.')[2]||''; return s.charAt(0).toUpperCase()+s.slice(1).replace(/_/g,' '); }
+/* skolaTemaNazov / skolaTypUlohy: jediný zdroj je obsah_spolocne.js (volá ich aj pracovný list) */
 function skolaOdznakNazov(k){
   if(k.startsWith('celok:')){ const c=skolaCelok(k.slice(6)); return '🏅 '+(c?c.nazov:k.slice(6)); }
   return ({'tyzden-2':'🔥 Séria 2 týždne','tyzden-4':'🔥 Séria 4 týždne','tyzden-8':'🔥 Séria 8 týždňov','bez-chyby':'⭐ Lekcia bez chyby',
@@ -932,6 +931,28 @@ async function skolaSpravneOdpovede(ph){
     if(el) el.innerHTML=` · správne: <b class="good">${ansShow(Q)}</b>`;
   }));
 }
+/* ================= univerzálna tlač: samostatný dokument → PDF cez prehliadač ================= */
+/* Zostaví samostatný HTML dokument (vlastné štýly, nič z appky) a vytlačí ho cez
+   skrytý iframe — na PC aj mobile dá dialóg „Uložiť ako PDF“. Farby sa tlačia
+   (print-color-adjust). telo = hotové HTML, styl = CSS špecifické pre dokument. */
+const SKOLA_TLAC_CSS='@page{size:A4;margin:14mm 12mm}*{box-sizing:border-box}html,body{margin:0;padding:0}'
+  +'body{font:15px/1.5 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1b1630;-webkit-print-color-adjust:exact;print-color-adjust:exact}';
+function skolaTlacDokument(titul,telo,styl){
+  const doc='<!DOCTYPE html><html lang="sk"><head><meta charset="utf-8">'
+    +'<meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(titul||'eŠkola')+'</title>'
+    +'<style>'+SKOLA_TLAC_CSS+(styl||'')+'</style></head><body>'+telo+'</body></html>';
+  const ifr=document.createElement('iframe');
+  ifr.setAttribute('aria-hidden','true'); ifr.tabIndex=-1;
+  ifr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  let hotovo=false; const uprac=()=>{ if(hotovo) return; hotovo=true; setTimeout(()=>{ try{ ifr.remove(); }catch(e){} },800); };
+  ifr.onload=()=>{ const w=ifr.contentWindow; if(!w){ uprac(); return; }
+    try{ w.onafterprint=uprac; w.focus();
+      setTimeout(()=>{ try{ w.print(); }catch(e){ console.error('škola: tlač',e); uprac(); } },150);
+      setTimeout(uprac,120000);
+    }catch(e){ console.error('škola: tlač',e); uprac(); } };
+  document.body.appendChild(ifr); ifr.srcdoc=doc;
+}
+
 /* ================= rodič: nesprávne úlohy s postupom riešenia ================= */
 /* Zadanie sa obnoví z kľúča a seedu úlohy. Nové pokusy nesú seed (admin_114); staršie pokusy
    z lekcie ho majú v pláne lekcie (n-tý pokus s kľúčom = n-tá úloha plánu s tým kľúčom).
@@ -1017,10 +1038,18 @@ async function skolaRodicChyby(box,prf){
     const dni=[]; for(const x of z.slice(0,vidno)){ const dd=skolaDen(new Date(x.kedy)); if(!dni.length||dni[dni.length-1].dd!==dd) dni.push({dd,x:[]}); dni[dni.length-1].x.push(x); }
     box.innerHTML=`<section class="card">${hlava}
       <p class="muted small">Úlohy, pri ktorých odpoveď nebola správna — zadanie, odpoveď dieťaťa, správny výsledok a postup krok za krokom. Sú tu aj úlohy vyriešené s tlačidlom 🪜 Postup (rátajú sa ako nesprávne, aby sa vrátili).</p>
+      <div class="row"><button class="btn" type="button" id="chybyPdf">🖨️ Pracovný list na tlač (PDF)</button></div>
+      <p class="muted small">Ku každému typu chyby vzor s postupom a cvičná úloha s novými číslami; kľúč so správnymi výsledkami je na konci (zakry si ho).</p>
       ${dni.map(d=>`<h3 class="chyby-den">${skolaDenKratko(d.dd)} <small class="muted">· ${d.x.length} ${pl(d.x.length,'úloha','úlohy','úloh')}</small></h3>${d.x.map(skolaChybaHtml).join('')}`).join('')}
       ${z.length>vidno?`<div class="row"><button class="btn ghost" type="button" id="chybyViac">Zobraziť staršie (${z.length-vidno})</button></div>`:z.length>=60?'<p class="muted small">Zobrazuje sa posledných 60 nesprávnych odpovedí.</p>':''}</section>`;
     box.querySelectorAll('[data-latka]').forEach(b=>b.onclick=async()=>{ const [pr,tid]=b.dataset.latka.split('.'); P=await skolaNacitajPredmet(pr); openLesson(tid); });
     const v=$('#chybyViac'); if(v) v.onclick=()=>{ const y=window.scrollY; vidno+=KROK; kresli(); window.scrollTo(0,y); };
+    const pb=$('#chybyPdf'); if(pb) pb.onclick=()=>{
+      const model=skolaPracovnyListModel(z);
+      if(!model.polozky.length){ alert('Pracovný list sa nedá zostaviť — pri týchto chybách sa neuložilo presné zadanie úlohy (staršie voľné precvičovanie).'); return; }
+      const h=skolaPracovnyListHtml(model,{meno:prf.meno,datum:new Date().toLocaleDateString('sk-SK')});
+      skolaTlacDokument(h.titul,h.telo,h.styl);
+    };
   };
   kresli();
   box.insertAdjacentHTML('beforeend',skolaStavFrontyHtml());

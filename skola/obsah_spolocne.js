@@ -173,6 +173,115 @@ const ansShow=Q=>Q.kind==='open'?Q.A:Q.kind==='mc'?(Q.optFigs?`možnosť ${LET[Q
 const kindHint=Q=>Q.kind==='mc'?'Jedna správna odpoveď · 2 body':Q.kind==='multi'?'Označ <b>všetky</b> správne možnosti (môže ich byť 1 až 4) · 3 body len za úplne správnu odpoveď':P.texty.otvorena;
 const passHTML=(Q,open)=>Q.passage?`<details class="ukazka"${open?' open':''}><summary>📄 Ukážka – ${Q.passage.typ}: ${esc(Q.passage.title)}</summary><div class="utext">${Q.passage.html}</div></details>`:'';
 
+/* ================= NÁZOV TÉMY / TYPU ÚLOHY (z registra predmetu) ================= */
+/* jeden zdroj názvu — volá ho náhľad rodiča (Chyby, Kde sa nedarí, body) aj pracovný list */
+function skolaTemaNazov(predmet,tema){ const P_=SKOLA.predmety[predmet]; const T=P_&&P_.TOPICS[P_.TI[tema]]; return T?T.ic+' '+T.n:tema; }
+function skolaTypUlohy(kluc){ const s=String(kluc).split('.')[2]||''; return s.charAt(0).toUpperCase()+s.slice(1).replace(/_/g,' '); }
+
+/* ================= PRACOVNÝ LIST Z CHÝB (model → zapisovač) =================
+   Univerzálna tlačová funkcia appky. Z nesprávnych úloh dieťaťa (výstup
+   skolaChybyNacitaj: {kluc, druh, u:{Q}}) poskladá tlačový hárok: zoskupí chyby
+   podľa typu (kľúča) a ku každému dá VZOR = tá istá úloha vyriešená s postupom
+   (Q.ex) + CVIČNÚ úlohu rovnakého typu s novými číslami (makeQ, nový seed).
+   Model je čistý (len skolaGen/makeQ), zapisovač spraví farebný A4 dokument;
+   samotnú tlač robí skolaTlacDokument (skola_ucet.js). */
+function skolaPracovnyListModel(chyby,o){
+  o=o||{}; const max=o.max||12;
+  const videne=new Set(), polozky=[]; let bezZadania=0, nadlimit=0;
+  for(const x of (chyby||[])){
+    if(videne.has(x.kluc)) continue;
+    const g=skolaGen(x.kluc); if(!g) continue;
+    videne.add(x.kluc);
+    if(!(x.u&&x.u.Q)){ bezZadania++; continue; }        /* staršie bez seedu: zadanie sa nedá obnoviť */
+    if(polozky.length>=max){ nadlimit++; continue; }
+    let cvic=null;
+    try{ cvic=makeQ(g,x.druh==='mc'&&g.k==='open'?'mc':undefined); }
+    catch(e){ console.error('škola: cvičná úloha '+x.kluc,e); continue; }
+    const pr=String(x.kluc).split('.')[0], tm=String(x.kluc).split('.')[1];
+    polozky.push({kluc:x.kluc,tema:skolaTemaNazov(pr,tm),typ:skolaTypUlohy(x.kluc),vzor:x.u.Q,cvic});
+  }
+  return {polozky,bezZadania,nadlimit};
+}
+/* jedna úloha do hárku: riesene=true → vzor s postupom; false → prázdne na vypracovanie */
+function skolaPlUloha(Q,riesene){
+  const zad=passHTML(Q,true)+`<div class="pl-q">${Q.q}</div>`+(Q.fig?`<div class="pl-fig">${Q.fig}</div>`:'');
+  let telo='';
+  if(Q.kind==='open'){
+    telo=riesene?'':`<div class="pl-odp"><span>Odpoveď:</span><span class="pl-line"></span></div>`;
+  }else{
+    telo=`<ol class="pl-moz${Q.optFigs?' figs':''}">`+Q.opts.map((op,i)=>{
+      const spr=Q.kind==='mc'?i===Q.a:Q.ok[i];
+      const zn=riesene&&spr?'<span class="pl-ok">✓</span>':'<span class="pl-dot"></span>';
+      const why=riesene&&Q.kind==='multi'&&Q.why&&Q.why[i]?` <span class="pl-why">(${Q.why[i]})</span>`:'';
+      return `<li class="${riesene&&spr?'pl-spr':''}">${zn}<b>${LET[i]}</b>${Q.optFigs?op:`<span>${op}</span>`}${why}</li>`;
+    }).join('')+`</ol>`;
+    if(!riesene&&Q.kind==='multi') telo+=`<div class="pl-hint">Označ všetky správne možnosti.</div>`;
+  }
+  let ries='';
+  if(riesene) ries=`<div class="pl-vysl">Správne: <b>${ansShow(Q)}</b></div>`
+    +(Q.ex&&Q.ex.length?`<div class="pl-postup"><div class="pl-ph">🪜 Postup</div><ol>`+Q.ex.map(s=>`<li>${s}</li>`).join('')+`</ol></div>`:'');
+  return zad+telo+ries;
+}
+/* zapisovač: {titul, telo, styl} pre skolaTlacDokument */
+function skolaPracovnyListHtml(model,meta){
+  meta=meta||{};
+  const hlava=`<header class="pl-head"><div class="pl-brand">🦉 <b>e<span>Škola</span></b></div>`
+    +`<div class="pl-meta">Pracovný list z chýb${meta.meno?' · '+esc(meta.meno):''}${meta.datum?' · '+esc(meta.datum):''}</div></header>`;
+  const uvod=`<p class="pl-uvod">Pri každom type úlohy je najprv <b>① vzor s postupom</b> (ako sa to rieši) a potom <b>② cvičná úloha</b> s inými číslami. Správne výsledky cvičných úloh sú v <b>kľúči na konci</b> — zakry si ho, kým úlohy nevyriešiš.</p>`;
+  const sekcie=model.polozky.map((p,i)=>`<section class="pl-sek">`
+    +`<div class="pl-tit"><span class="pl-tema">${esc(p.tema)}</span><span class="pl-typ">${esc(p.typ)}</span></div>`
+    +`<div class="pl-vzor"><div class="pl-lbl">① Vzor — ako na to</div>${skolaPlUloha(p.vzor,true)}</div>`
+    +`<div class="pl-cvic"><div class="pl-lbl">② Úloha ${i+1} — vyrieš sám/sama</div>${skolaPlUloha(p.cvic,false)}</div>`
+    +`</section>`).join('');
+  const kluc=`<section class="pl-kluc"><div class="pl-strih">✂ — — — — —  zakry, kým nevyriešiš  — — — — —</div>`
+    +`<div class="pl-kh">🔑 Kľúč — riešenia cvičných úloh</div><ol class="pl-kl">`
+    +model.polozky.map((p,i)=>`<li><b>Úloha ${i+1}</b> <span class="pl-kt">(${esc(p.typ)})</span>: ${ansShow(p.cvic)}</li>`).join('')
+    +`</ol></section>`;
+  return {titul:'Pracovný list z chýb'+(meta.meno?' — '+meta.meno:''),telo:hlava+uvod+sekcie+kluc,styl:SKOLA_PL_CSS};
+}
+const SKOLA_PL_CSS=`
+.pl-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;border-bottom:3px solid #5b4bd6;padding-bottom:8px;margin-bottom:10px}
+.pl-brand{font-size:22px;font-weight:800;color:#5b4bd6}.pl-brand span{color:#e0484d}
+.pl-meta{font-size:14px;color:#6b6480;font-weight:600}
+.pl-uvod{font-size:13px;color:#403a57;background:#f3f1fe;border-radius:10px;padding:8px 12px;margin:0 0 14px}
+.pl-sek{break-inside:avoid;margin:0 0 15px;border:1.5px solid #e6e2f5;border-radius:14px;overflow:hidden}
+.pl-tit{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#efeafe;padding:7px 12px;border-bottom:1px solid #e6e2f5}
+.pl-tema{background:#5b4bd6;color:#fff;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700}
+.pl-typ{font-weight:800;color:#2b2550;font-size:14px}
+.pl-vzor,.pl-cvic{padding:10px 14px;break-inside:avoid}
+.pl-vzor{background:#f6f4ff;border-left:5px solid #7c6cf0}
+.pl-cvic{background:#eef5ff;border-left:5px solid #3a86e0}
+.pl-lbl{font-weight:800;font-size:13px;color:#4a3fb0;margin-bottom:6px}.pl-cvic .pl-lbl{color:#1d5fb0}
+.pl-q{font-size:15px;margin-bottom:6px}
+.pl-fig{background:#fff;border:1.5px solid #e3e0d6;border-radius:12px;padding:8px;margin:6px 0;display:flex;justify-content:center;overflow:hidden}
+.pl-fig svg{max-width:100%;height:auto}.pl-fig table{border-collapse:collapse}.pl-fig td,.pl-fig th{border:1px solid #cfc9e6;padding:3px 8px}
+.pl-moz{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:5px}
+.pl-moz li{display:flex;align-items:center;gap:7px;border:1.5px solid #d9d4ee;border-radius:10px;padding:5px 9px;background:#fff}
+.pl-moz.figs li{flex-wrap:wrap}.pl-moz svg{max-width:130px;height:auto}
+.pl-spr{border-color:#1f9d55 !important;background:#eafaf0 !important}
+.pl-ok{color:#1f9d55;font-weight:800}
+.pl-dot{display:inline-block;width:14px;height:14px;border:2px solid #b9b2d8;border-radius:50%;flex:0 0 auto}
+.pl-why{color:#6b6480;font-size:12px}.pl-hint{font-size:12px;color:#6b6480;margin-top:5px}
+.pl-odp{display:flex;align-items:flex-end;gap:8px;margin-top:10px}.pl-odp span:first-child{font-weight:700;color:#4a3fb0}
+.pl-line{flex:1;border-bottom:2px dotted #8a83a8;height:20px}
+.pl-vysl{margin-top:8px;color:#1f7a44;font-size:14px}
+.pl-postup{margin-top:8px;background:#fff;border:1.5px dashed #c9c2ea;border-radius:10px;padding:8px 12px}
+.pl-ph{font-weight:800;color:#5b4bd6;font-size:13px;margin-bottom:4px}
+.pl-postup ol{margin:0;padding-left:20px}.pl-postup li{margin:3px 0;font-size:13px}
+.pl-kluc{margin-top:18px}
+.pl-strih{text-align:center;color:#9a93b4;font-size:12px;letter-spacing:1px;margin-bottom:8px}
+.pl-kh{font-weight:800;color:#b26a00;font-size:15px;margin-bottom:6px}
+.pl-kl{margin:0;padding:10px 12px 10px 30px;background:#fff7e6;border:1.5px solid #f0c674;border-radius:12px}
+.pl-kl li{margin:4px 0;font-size:13px}.pl-kt{color:#8a7a50;font-size:12px}
+.em{color:#e0484d;font-weight:600}.small{font-size:12.5px}
+.rule{border-left:5px solid #7c6cf0;background:#f3f1fe;border-radius:10px;padding:8px 12px;margin:6px 0}
+.rule.hot{border-color:#e0484d;background:#fdeceb}.rule.g{border-color:#1f9d55;background:#eafaf0}
+.note{background:#f4f2fb;border-radius:10px;padding:8px 12px;margin:6px 0}
+.ukazka{border:2px solid #d9d4ee;border-radius:12px;margin:6px 0}.ukazka>summary{padding:8px 12px;font-weight:800;color:#5b4bd6}
+.utext{padding:0 14px 12px;display:flex;flex-direction:column;gap:6px}.utext .verse{white-space:pre-line}
+.utext table{border-collapse:collapse}.utext td,.utext th{border:1.5px solid #d9d4ee;padding:4px 8px}
+`;
+
 /* ================= DOMOV A HLAVIČKA ================= */
 let S=null, TIMER=null;
 const topicTag=tid=>{ const T=P.TOPICS[P.TI[tid]]; return `${T.ic} ${T.n}`; };
