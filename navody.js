@@ -1522,10 +1522,12 @@ b2b_vykaz: {
         { text: "Objednávka čaká v záložke <b>Objednávky</b> v karte <b>Objednávky z e-mailu</b> — ťuknite na <b>Priradiť k objednávke</b>. Výkaz čaká v záložke <b>Projekt</b> v zozname <b>Na spracovanie</b> — ťuknite na <b>Importovať</b>.", tlacidlo: "Priradiť k objednávke", snimka: "b2b_vykaz-email-2" },
         { text: "Pri objednávke skontrolujte porovnanie s vaším konceptom a ťuknite na <b>Potvrdiť objednávku</b> — keď sa mail líši, hodiny a počty expertov sa prevezmú z neho.", tlacidlo: "Potvrdiť objednávku", snimka: "b2b_vykaz-email-3" },
       ],
-      tip: "Nič sa neuloží samo — všetko počká na spracovanie. Keď je na adrese niečo nové, nad záložkami svieti pás a počet pri záložke Objednávky (objednávka) alebo Projekt (výkaz a ostatné). Spracovanú objednávku otvoríte v Objednávkach pod „Spracované a odmietnuté“ — tam sa dá z mailu prevziať znova.",
+      tip: "Okrem výstupov sa nič neuloží samo — všetko počká na spracovanie. Keď je na adrese niečo nové, nad záložkami svieti pás a počet pri záložke Objednávky (objednávka) alebo Projekt (výkaz a ostatné). Spracovanú objednávku otvoríte v Objednávkach pod „Spracované a odmietnuté“ — tam sa dá z mailu prevziať znova.",
       podrobnosti: [
         { nadpis: "Čo adresa prijme",
           html: "<p>Výkazy v Exceli (XLSX, XLS, CSV), export kalendára (ICS), PDF, Word, obrázky, preposlaný mail (EML, MSG) a ZIP do 15 MB. Telo mailu sa uloží ako objednávka, keď hovorí o objednávke a má obdobie (napr. 1.11.2026 – 30.11.2026). Iné typy sa preskočia a v zozname je napísané prečo.</p>" },
+        { nadpis: "Výstup poslaný e-mailom",
+          html: "<p>Mail s predmetom <b>Výstup: názov</b> od člena projektu s účtom sa hneď zapíše ako výstup projektu — každá príloha jeden, názov z predmetu (pri viacerých prílohách z názvu súboru), dátum = deň prijatia, typ zo zmluvy len pri presnej zhode. Predmet <b>Výstup KOD-V-12: …</b> pridá k výstupu V-12 novú verziu súboru. Výstup dostane značku <b>odporúča sa skontrolovať</b>: nič neblokuje, svieti v záložke Výstupy aj v kontrolách výkazu a zmizne po <b>✓ Skontrolované</b> alebo uložení úpravy výstupu. Keď odosielateľa nemožno overiť (DMARC) alebo nie je členom projektu, mail počká v zozname s dôvodom.</p>" },
         { nadpis: "Kto adresu vidí",
           html: "<p>Adresu a všetko, čo na ňu príde, vidia členovia projektu. Adresa je náhodná; keď sa dostane k niekomu, komu nepatrí, správca vydá <b>novú adresu</b> a stará prestane prijímať.</p>" },
         { nadpis: "Výkaz za iný mesiac",

@@ -2353,7 +2353,7 @@ const SUPABASE_KEY = "sb_publishable_dalCd7TaW7PJ40UD8KN86A_cKiIGRdc";
 
 // EMBEDDED_FAKTURA_FONT
 
-const APP_VERZIA = "2026.12.15-XG";  // XG: Reporting — štatistiky pre vedenie: vývoj posledných týždňov a priemer na týždeň, graf delený formou podania, pomer prijatých a odoslaných, farby sérií, komentár pod grafom, súhrn bez opakovaných čísel, nastavenie štatistík zo súboru (spec 159.30)
+const APP_VERZIA = "2026.12.18-XH";  // XH: B2B výstup z e-mailu projektu (č. 355, admin_118) — mail „Výstup: názov“ od člena s účtom server rovno zapíše ako výstup (prílohy šifrovane, DMARC, verzia len s číslom „Výstup KOD-V-12: …“) so značkou „odporúča sa skontrolovať“: nič neblokuje, svieti v záložke Výstupy, v kontrole výkazu (VYSTUP_KONTROLA) a v okne balíka, ruší ju ✓ Skontrolované alebo uloženie úpravy; riadok mailu v karte E-mail projektu otvára výstup; zásady 1.49.  XG: Reporting — štatistiky pre vedenie: vývoj posledných týždňov a priemer na týždeň, graf delený formou podania, pomer prijatých a odoslaných, farby sérií, komentár pod grafom, súhrn bez opakovaných čísel, nastavenie štatistík zo súboru (spec 159.30)
 let sb = null;
 let mode = "login"; // login | register
 let localMode = false;
@@ -23024,8 +23024,8 @@ const DOKUMENTY={
   // `novinka` ukáže okno súhlasu — čo sa vo verzii zmenilo, jednou vetou
   podmienky:{url:"podmienky.html",     n:"Obchodné podmienky",      verzia:"1.11",
              novinka:"Pribudla platba predplatného prevodom a súhlas s tým, že vám faktúry doručujeme elektronicky — e-mailom a v aplikácii."},
-  sukromie: {url:"sukromie.html",      n:"Ochrana osobných údajov", verzia:"1.48",
-             novinka:"Projektový reporting v B2B projekte: návrh textov reportu jazykovým modelom môže dostať aj čísla štatistík s názvami položiek z číselníka programu — len keď to profil programu povolí a člen tímu o návrh požiada."},
+  sukromie: {url:"sukromie.html",      n:"Ochrana osobných údajov", verzia:"1.49",
+             novinka:"B2B projekty: mail s predmetom „Výstup: …“, ktorý na adresu projektu pošle jeho člen s účtom, sa zapíše rovno ako výstup projektu — prílohy zašifrované, s odosielateľom a dňom prijatia a so značkou, že sa ho odporúča skontrolovať. Odosielateľa server overí (DMARC a členstvo v projekte)."},
   zmazanie: {url:"zmazanie-uctu.html", n:"Zmazanie účtu a údajov"},
 };
 // Záznam súhlasu k účtu (ROZHODNUTIA č. 52). Zmluva vzniká vytvorením účtu
@@ -26921,6 +26921,9 @@ function b2bVykazModel(vstup){
     else {
       if(!v.subor && !v.odkaz) k("pozor","VYSTUP_BEZ_SUBORU","Výstup "+v.cislo+" ("+v.nazov+") nemá súbor ani odkaz — v balíku nebude",{cislo:v.cislo});
       if(b2bVystupTypChyba(v.typId, D)) k("pozor","VYSTUP_BEZ_TYPU","Výstup "+v.cislo+" ("+v.nazov+") nemá typ zo zmluvy — doplňte ho v záložke Výstupy",{cislo:v.cislo});
+      // z e-mailu projektu (admin_118, č. 355) — príznak zo živého projektu, nič neblokuje
+      const kt=(vstup.kontrolaVystupov||{})[v.cislo];
+      if(kt) k("pozor","VYSTUP_KONTROLA","Výstup "+v.cislo+" ("+v.nazov+") "+b2bVystupKontrolaText(kt.kontrola)+" — odporúča sa skontrolovať",{cislo:v.cislo, vystupId:kt.id});
     }
   });
   // Typ 1 — hárok na osobu (č. 326): tie isté dni osôb ako Typ 2, súčet hárkov = súčet Typu 2.
@@ -28349,7 +28352,8 @@ async function b2bNacitajProjekt(){
   // nezastaví — karta povie, že sa adresa nenačítala.
   let prijem=null, prijate=[], bezPrijmu=false, prijemAlias=null, bezAliasu=false, aliasChyba="";
   const [pa, pp, pr, pozvankyOsob]=await Promise.all([sb.from("b2b_prijem").select("token,povolene").eq("projekt_id",pid).maybeSingle(),
-    sb.from("b2b_prijate").select("id,email_id,od_koho,predmet,telo,subor_nazov,subor_typ,subor_cesta,subor_bajtov,druh,stav,poznamka,spracovane,prijate").eq("projekt_id",pid).order("prijate",{ascending:false}).limit(100),
+    // „*“ — vystup_id (admin_118) príde, keď stĺpec je; bez migrácie sa nič nepokazí
+    sb.from("b2b_prijate").select("*").eq("projekt_id",pid).order("prijate",{ascending:false}).limit(100),
     sb.from("prijem_adresy").select("alias").eq("projekt_id",pid).maybeSingle(), b2bPozvankyOsob(pid)]);
   if(pa.error || pp.error){ const e=pa.error||pp.error; if(b2bChybaTabulky(e)) bezPrijmu=true; else throw e; }
   else { prijem=pa.data||null; prijate=pp.data||[]; }
@@ -28510,7 +28514,7 @@ function b2bChybaTabulky(e){ return !!e && (e.code==="PGRST205" || e.code==="42P
 function b2bModelZoSnimky(s, mesiac, uprava, lenOsoba, poOrganizaciach){
   return b2bVykazModel({projekt:s.projekt, osoby:s.osoby, aktivity:s.aktivity, zaznamy:s.zaznamy, mesiac, uprava:uprava||{},
     mesiace:s.mesiace, cerpanieDoteraz:s.cerpanieDoteraz, lenOsoba, vystupy:s.vystupy, hodinyDna:s.hodinyDna||{}, poOrganizaciach:!!poOrganizaciach,
-    podpisy:b2bPodpisyProjektu()});
+    podpisy:b2bPodpisyProjektu(), kontrolaVystupov:b2bVystupyNaKontrolu()});
 }
 // Čo sa zmenilo od snímky verzie — všetko, z čoho sa skladá súbor PV a balík: záznamy
 // (aj výstupy pri nich), hodiny dňa, výstupy mesiaca (názov, súbor…), osoby a aktivity
@@ -30167,6 +30171,34 @@ const B2B_MAX_VYSTUP=25*1024*1024;
 // Zmluva → Typy výstupov — inak by sa nedal založiť vôbec. Server typ nestráži (typy
 // sú v JSON projektu), preto JEDNO pravidlo tu.
 function b2bTypyVystupov(D){ return ((D||{}).typy_vystupov||[]).filter(t=>t && t.id); }
+// Výstup z e-mailu projektu (admin_118, spec 157.69, č. 355): server ho riadne zapíše s príznakom
+// b2b_vystupy.kontrola = „odporúča sa skontrolovať“ — nič neblokuje a nič sa neschvaľuje. Ukazuje ho
+// záložka Výstupy, kontrola výkazu (VYSTUP_KONTROLA) aj okno balíka; ruší ho LEN RPC
+// b2b_vystup_skontrolovane (✓ Skontrolované, uloženie úpravy výstupu) — b2bVystupSkontroluj.
+// Príznak sa číta zo živého projektu, nie zo snímky verzie PV (b2bVystupySoSubormi ho vedome vynecháva).
+const B2B_KONTROLA_DOVODY={bez_typu:"bez typu zo zmluvy", nova_verzia:"nová verzia súboru z e-mailu"};
+function b2bVystupyNaKontrolu(d){
+  return Object.fromEntries((((d||B2B.d)||{}).vystupy||[]).filter(v=>v && v.cislo && v.kontrola && !v.zmazane).map(v=>[v.cislo, {id:v.id, kontrola:v.kontrola}]));
+}
+function b2bVystupKontrolaText(kt){
+  if(!kt) return "";
+  const kedy=String(kt.kedy||"").slice(0,10), dov=(Array.isArray(kt.dovody)? kt.dovody : []).map(x=>B2B_KONTROLA_DOVODY[x]||x);
+  return "prišiel e-mailom"+(kt.od? " od "+kt.od : "")+(/^\d{4}-\d\d-\d\d$/.test(kedy)? " "+fmtDatum(kedy) : "")+(dov.length? " ("+dov.join(", ")+")" : "");
+}
+async function b2bVystupSkontroluj(id, ticho){
+  try{
+    const r=await sb.rpc("b2b_vystup_skontrolovane",{p_vystup:id}); if(r.error) throw r.error;
+    if(!ticho){ oznamPas("Výstup je označený ako skontrolovaný."); b2bObnov(); }
+    return true;
+  }catch(e){
+    if(ticho){ console.error("B2B: príznak kontroly výstupu sa nezrušil", e); return false; }
+    b2bChyba(e, "Výstup sa nepodarilo označiť ako skontrolovaný"); return false;
+  }
+}
+function b2bVystupKontrolaPotvrd(i){
+  const k=(B2B._kontroly||[])[i]; if(!k || k.kod!=="VYSTUP_KONTROLA" || !k.vystupId) return;
+  b2bVystupSkontroluj(k.vystupId);
+}
 function b2bVystupTypChyba(typ, D){
   const typy=b2bTypyVystupov(D);
   return !typy.length || typy.some(t=>t.id===typ)? "" : "Vyberte typ výstupu zo zmluvy (bod Výstupy).";
@@ -30290,6 +30322,8 @@ function b2bVystupUprav(id){
       // odkaz ide na server len pri zmene — appka beží aj pred admin_98
       if((x.odkaz||null)!==(v.odkaz||null)) await b2bVystupOdkazUloz(id, x.odkaz);
       await b2bVystupAktivityUloz(id, x.aktivity, v);
+      // výstup z e-mailu (admin_118): uložená úprava = človek ho prešiel, príznak kontroly zmizne
+      if(v.kontrola) await b2bVystupSkontroluj(id, true);
       closeModal(); b2bObnov();
     }catch(e){ b2bChyba(e, "Výstup sa nepodarilo uložiť"); }
   }, mozeZmazat? ()=>b2bVystupZmaz(id) : null);
@@ -30355,7 +30389,7 @@ function b2bVystupyBalikModel(d, volby){
   const {mesiaca, vMes, vDni}=b2bVystupyMesiaca(d);
   const typy=b2bTypyVystupov(D), typNazov=Object.fromEntries(typy.map(t=>[t.id, t.nazov||t.id]));
   const meno=Object.fromEntries((d.osoby||[]).map(o=>[o.id, o.meno])), ucet=Object.fromEntries((d.osoby||[]).filter(o=>o.user_id).map(o=>[o.user_id, o.meno]));
-  const riadokSuboru=Object.fromEntries((d.subory||[]).map(s=>[s.id, s]));
+  const riadokSuboru=Object.fromEntries((d.subory||[]).map(s=>[s.id, s])), naKontrolu=b2bVystupyNaKontrolu(d);
   // Cesta v ZIP: ID výstupu robí názov jedinečným; poistka pre Windows (nerozlišuje veľké a malé písmená) pridá „ (2)“.
   const pouzite=new Set(), cesta=(adr, n)=>{
     let p=adr+n, i=2;
@@ -30368,6 +30402,7 @@ function b2bVystupyBalikModel(d, volby){
     const s=v.subor, odkaz=b2bOdkazCisty(v.odkaz).odkaz||null, zaz=(d.zaznamy||[]).filter(z=>(z.vystupy||[]).includes(v.cislo));
     const r={id:v.id, cislo:v.cislo, nazov:v.nazov||"", typId:v.typ||null, typ:v.typ? (typNazov[v.typ]||v.typ) : "", datum:v.datum||"",
       autori:(v.autori||[]).map(a=>meno[a]).filter(Boolean), odkaz, stav:s? "subor" : odkaz? "odkaz" : "chyba", bezTypu:!!b2bVystupTypChyba(v.typ, D),
+      kontrola:naKontrolu[v.cislo]? naKontrolu[v.cislo].kontrola : null,
       subor:null, starsie:[], cestaOdkazu:"", zaznamov:vMes[v.cislo]||0, dni:vDni[v.cislo]? [...vDni[v.cislo]].sort() : [],
       osoby:[...new Set(zaz.map(z=>meno[z.osoba_id]).filter(Boolean))], minuty:zaz.reduce((a,z)=>a+(+z.minuty||0),0)};
     if(s){
@@ -30398,10 +30433,12 @@ function b2bVystupyBalikSuhrn(m){
   R.forEach(r=>{
     if(r.stav==="chyba") kontroly.push({kod:"VYSTUP_BEZ_SUBORU", cislo:r.cislo, text:"Výstup "+r.cislo+" ("+r.nazov+") nemá súbor ani odkaz — v balíku nebude"});
     if(r.bezTypu) kontroly.push({kod:"VYSTUP_BEZ_TYPU", cislo:r.cislo, text:"Výstup "+r.cislo+" ("+r.nazov+") nemá typ zo zmluvy — doplňte ho v záložke Výstupy"});
+    // z e-mailu projektu (admin_118) — report ju píše len v internom variante (sekcia Kontroly)
+    if(r.kontrola) kontroly.push({kod:"VYSTUP_KONTROLA", cislo:r.cislo, text:"Výstup "+r.cislo+" ("+r.nazov+") "+b2bVystupKontrolaText(r.kontrola)+" — odporúča sa skontrolovať"});
     (r.subor? [r.subor].concat(r.starsie) : []).forEach(f=>{ if(f.chyba) kontroly.push({kod:"VYSTUP_NESTIAHNUTY", cislo:r.cislo,
       text:"Výstup "+r.cislo+(f===r.subor? "" : " (verzia "+f.verzia+")")+" sa nestiahol — v balíku nie je: "+f.chyba}); });
   });
-  return {spolu:R.length, subor:n(r=>r.stav==="subor"), odkaz:n(r=>r.stav==="odkaz"), chyba:n(r=>r.stav==="chyba"), bezTypu:n(r=>r.bezTypu),
+  return {spolu:R.length, subor:n(r=>r.stav==="subor"), odkaz:n(r=>r.stav==="odkaz"), chyba:n(r=>r.stav==="chyba"), bezTypu:n(r=>r.bezTypu), naKontrolu:n(r=>!!r.kontrola),
     suborov:subory.length, nestiahnute:subory.filter(f=>f.chyba).length, bajtov:subory.reduce((a,f)=>a+f.velkost,0), kontroly:kontroly.concat(m.visiace)};
 }
 function b2bVystupyStavText(r){
@@ -30529,7 +30566,7 @@ function b2bVystupyBalikZoznamHtml(d){
     : r.stav==="odkaz"? ` <span class="csub" style="margin:0">→ ${esc(r.cestaOdkazu)}</span>`
     : ` <span style="color:var(--neg)">bez súboru aj odkazu — v balíku nebude</span>`}</div>`).join("");
   const ine=sm.kontroly.filter(k=>k.kod!=="VYSTUP_BEZ_SUBORU");
-  return `<div class="mfield"><label>Výstupy mesiaca (${sm.spolu})${sm.suborov? " · "+sm.suborov+" "+sklon(sm.suborov,"súbor","súbory","súborov")+", "+b2bVelkost(sm.bajtov) : ""}</label>${zoz}</div>
+  return `<div class="mfield"><label>Výstupy mesiaca (${sm.spolu})${sm.suborov? " · "+sm.suborov+" "+sklon(sm.suborov,"súbor","súbory","súborov")+", "+b2bVelkost(sm.bajtov) : ""}${sm.naKontrolu? " · ⚠ "+sm.naKontrolu+" z e-mailu na kontrolu" : ""}</label>${zoz}</div>
     ${sm.bajtov>B2B_BALIK_VAROVANIE? `<div class="csub" style="color:var(--ink-warn);margin:0 0 6px">Balík má viac než 150 MB a skladá sa v pamäti zariadenia — na telefóne môže zlyhať. Skúste bez starších verzií alebo na počítači.</div>` : ""}
     ${ine.length? `<div class="csub" style="margin:4px 0 0">${ine.map(k=>"⚠ "+esc(k.text)).join("<br>")}</div>` : ""}`;
 }
@@ -30585,11 +30622,14 @@ function b2bVystupyHtml(){
   // vedieť doplniť aj k staršiemu výstupu.
   const {zoz, mesiaca:mesZoz, ine, vMes, vDni}=b2bVystupyMesiaca(d);
   const dniTxt=c=>vDni[c]? " ("+[...vDni[c]].sort().map(x=>(+x.slice(8))+". "+(+x.slice(5,7))+".").join(", ")+")" : "";
-  const karta=v=>{ const s=v.subor;
-    return `<div class="card" style="padding:10px 14px;margin-bottom:8px">
+  // Výstup z e-mailu projektu (admin_118, č. 355): riadne zapísaný, len s odporúčaním skontrolovať.
+  const naKontrolu=b2bVystupyNaKontrolu(d);
+  const karta=v=>{ const s=v.subor, kt=naKontrolu[v.cislo];
+    return `<div class="card" style="padding:10px 14px;margin-bottom:8px${kt? ";border-color:var(--ink-warn)" : ""}">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline">
         <div><b>${esc(v.cislo)}</b> ${esc(v.nazov)}</div>
         <a href="#" onclick="b2bVystupUprav('${esc(v.id)}');return false" style="font-size:12.5px">upraviť</a></div>
+      ${kt? `<div class="b2b-vystup-kontrola" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 2px;font-size:12.5px;color:var(--ink-warn)">⚠ Odporúča sa skontrolovať — ${esc(b2bVystupKontrolaText(kt.kontrola))}.<button class="aabtn" onclick="b2bVystupSkontroluj('${esc(v.id)}')" title="Výstup ste prešli — príznak zmizne, zmena ide do logu projektu. Zmizne aj po uložení úpravy výstupu.">✓ Skontrolované</button></div>` : ""}
       <div class="csub" style="margin:2px 0 0">${[v.typ? esc(typy[v.typ]||v.typ) : "", v.datum? esc(fmtDatum(v.datum)) : "", esc(v.autori.map(a=>os[a]).filter(Boolean).join(", ")), vMes[v.cislo]? vMes[v.cislo]+" "+sklon(vMes[v.cislo],"záznam","záznamy","záznamov")+" v mesiaci"+dniTxt(v.cislo) : ""].filter(Boolean).join(" · ")}</div>
       ${(()=>{ const A=Object.entries(b2bVystupAktivity(v)).map(([o,a])=>[os[o], (d.aktivity.find(x=>x.id===a)||{}).nazov]).filter(x=>x[0] && x[1]);
         return A.length? `<div class="csub" style="margin:2px 0 0">Činnosti: ${A.map(([m,n])=>esc(m)+" — "+esc(n)).join("; ")}</div>` : ""; })()}
@@ -31079,7 +31119,7 @@ function b2bNahladHtml(model, upravy){
   const fh=h=>h? String(h) : "", eurx=n=>eur(n);
   B2B._kontroly=model.kontroly;
   const kontroly=model.kontroly.length? `<div class="card" style="padding:12px 14px">
-    <b style="font-size:13px">Kontroly</b>${model.kontroly.map((k,i)=>`<div style="font-size:12.5px;margin-top:5px;color:${k.uroven==="chyba"?"var(--neg)":"var(--ink)"}">${k.uroven==="chyba"?"✗":"!"} ${esc(k.text)}${k.kod==="AKTIVITA_POZICIA" && upravy? ` <a href="#" onclick="b2bAktPozRies(${i});return false" title="Korekcia aktivity vo výkaze alebo výnimka s dôvodom">riešiť</a>` : ""}${k.kod==="CAS_ODHAD" && upravy && b2bMozemZmazatZaznam(k.osobaId)? ` <a href="#" onclick="b2bCasOdhadPotvrd(${i});return false" title="Odhadnutý čas z e-mailov je skutočne odpracovaný (vlastné záznamy alebo osoba bez účtu)">potvrdiť čas</a>` : ""}</div>`).join("")}</div>` : "";
+    <b style="font-size:13px">Kontroly</b>${model.kontroly.map((k,i)=>`<div style="font-size:12.5px;margin-top:5px;color:${k.uroven==="chyba"?"var(--neg)":"var(--ink)"}">${k.uroven==="chyba"?"✗":"!"} ${esc(k.text)}${k.kod==="AKTIVITA_POZICIA" && upravy? ` <a href="#" onclick="b2bAktPozRies(${i});return false" title="Korekcia aktivity vo výkaze alebo výnimka s dôvodom">riešiť</a>` : ""}${k.kod==="CAS_ODHAD" && upravy && b2bMozemZmazatZaznam(k.osobaId)? ` <a href="#" onclick="b2bCasOdhadPotvrd(${i});return false" title="Odhadnutý čas z e-mailov je skutočne odpracovaný (vlastné záznamy alebo osoba bez účtu)">potvrdiť čas</a>` : ""}${k.kod==="VYSTUP_KONTROLA" && k.vystupId? ` <a href="#" onclick="b2bVystupKontrolaPotvrd(${i});return false" title="Výstup z e-mailu ste skontrolovali — príznak zmizne, zmena ide do logu projektu">✓ skontrolované</a>` : ""}</div>`).join("")}</div>` : "";
   const org=model.vzor==="typ3"? b2bNahladTyp3Html(model, upravy) : model.vzor==="typ1"? b2bNahladTyp1Html(model, upravy) : model.organizacie.map(o=>{
     const hlav=model.dni.map(x=>`<th class="${x.vikend?"b2bv":x.sviatok?"b2bs":""}" title="${esc(fmtDatum(x.datum))}">${x.d}<br><span>${x.den}</span></th>`).join("");
     // V úprave je bunka dňa klikateľná: zadať hodiny osoby na tejto pozícii aj bez záznamu.
@@ -33300,9 +33340,19 @@ function b2bPrijateBanner(d){
   return `<div class="card" style="padding:10px 14px;border-color:var(--brand);display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:13px">📥 ${n} ${sklon(n,"položka prišla","položky prišli","položiek prišlo")} na e-mail projektu</span><div style="display:flex;gap:6px;flex-wrap:wrap">${tl}</div></div>`;
 }
 // Jedna položka prijatého — ten istý riadok v karte E-mail projektu aj Objednávky z e-mailu.
+// Mail „Výstup: …“ (admin_118, č. 355): server z neho založil výstup (alebo novú verziu) — riadok
+// ostáva ako stopa, otvára výstup; vrátiť medzi čakajúce sa nedá (súbor je už vo výstupe).
+function b2bPrijataVystup(x){ return x && x.vystup_id? ((B2B.d||{}).vystupy||[]).find(v=>v.id===x.vystup_id) || {id:x.vystup_id, cislo:"", zmazane:true} : null; }
+function b2bPrijataVystupOtvor(vid){
+  const d=B2B.d, v=((d||{}).vystupy||[]).find(x=>x.id===vid); if(!d || !v) return;
+  if(!b2bVystupyMesiaca(d).mesiaca.some(x=>x.id===vid)) B2B.vystIneOtvor=true;
+  b2bPohlad("vystupy");
+}
 function b2bPrijataPolozkaHtml(x){
-    const tl=[];
-    if(x.stav==="nove"){
+    const tl=[], vy=b2bPrijataVystup(x);
+    if(vy){
+      if(!vy.zmazane) tl.push(`<a href="#" onclick="b2bPrijataVystupOtvor('${esc(vy.id)}');return false" title="Otvoriť výstup v záložke Výstupy">otvoriť výstup</a>`);
+    } else if(x.stav==="nove"){
       if(x.druh==="vykaz") tl.push(`<button class="aabtn pri" onclick="b2bPrijateImport('${x.id}')" title="Načítať výkaz do importu osoby bez účtu — pred uložením uvidíte náhľad">Importovať</button>`);
       if(x.druh==="objednavka") tl.push(`<button class="aabtn pri" onclick="b2bPrijateObjednavka('${x.id}')" title="Porovnať s objednávkou projektu za to isté obdobie a označiť ju ako potvrdenú">Priradiť k objednávke</button>`);
       if(b2bPrijateJeKalendar(x)) tl.push(`<button class="aabtn pri" onclick="b2bPrijateKalendar('${x.id}')" title="Načítať stretnutia z kalendára do hodín — pred uložením ich označíte">Importovať z kalendára</button>`);
@@ -33316,7 +33366,7 @@ function b2bPrijataPolozkaHtml(x){
     }
     const telo=String(x.telo||"").trim();
     return `<div style="padding:8px 0;border-top:1px solid var(--line)">
-      <div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><b>${esc(B2B_PRIJATE_DRUH[x.druh]||x.druh)}${x.subor_nazov? " · "+esc(x.subor_nazov) : ""}</b><span class="csub" style="margin:0">${esc(fmtDatum(String(x.prijate).slice(0,10)))}</span></div>
+      <div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><b>${vy? "🗂 výstup"+(vy.cislo? " "+esc(vy.cislo) : "")+(vy.zmazane? " (zmazaný)" : "") : esc(B2B_PRIJATE_DRUH[x.druh]||x.druh)}${x.subor_nazov? " · "+esc(x.subor_nazov) : ""}</b><span class="csub" style="margin:0">${esc(fmtDatum(String(x.prijate).slice(0,10)))}</span></div>
       <div class="csub" style="margin:2px 0 0">${esc(x.predmet||"(bez predmetu)")}${x.od_koho? " · od "+esc(x.od_koho) : ""}${x.stav!=="nove"? " · "+(x.stav==="spracovane"? "spracované" : "odmietnuté")+(x.poznamka? " — "+esc(x.poznamka) : "") : ""}</div>
       ${telo && x.druh!=="vykaz"? `<details style="margin-top:4px"><summary style="cursor:pointer;font-size:12.5px">Text mailu</summary><div style="white-space:pre-wrap;font-size:12px;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:4px">${esc(telo)}</div></details>` : ""}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center;font-size:13px">${tl.join(x.stav==="nove"? "" : " · ")}</div></div>`;
@@ -33328,7 +33378,8 @@ function b2bPrijemHtml(d){
   const obj=prijate.filter(b2bPrijateJeObj), objNove=obj.filter(x=>x.stav==="nove").length;
   const polozka=b2bPrijataPolozkaHtml;
   return `<div class="card" style="padding:12px 14px"><b>E-mail projektu</b>
-    <div class="csub" style="margin:4px 0 6px">Prepošlite sem objednávku od objednávateľa, výkaz kolegu (XLSX) alebo export kalendára (.ics alebo tabuľka udalostí v Exceli). Nič sa neuloží samo — počká tu na spracovanie. Adresu poznajú len členovia projektu.</div>
+    <div class="csub" style="margin:4px 0 6px">Prepošlite sem objednávku od objednávateľa, výkaz kolegu (XLSX) alebo export kalendára (.ics alebo tabuľka udalostí v Exceli). Počká tu na spracovanie. Adresu poznajú len členovia projektu.</div>
+    <div class="csub" style="margin:0 0 6px">Výnimka sú výstupy: mail s predmetom <b>Výstup: názov</b> od člena projektu s účtom sa hneď zapíše ako výstup (každá príloha jeden), <b>Výstup ${esc((d.projekt||{}).kod||"KOD")}-V-12: …</b> pridá novú verziu súboru k výstupu V-12. Výstup dostane značku „odporúča sa skontrolovať“ — nič neblokuje, zmizne po ✓ Skontrolované. Odosielateľa overí server (DMARC); keď sa nedá, mail počká tu.</div>
     ${adr? `<div style="display:flex;gap:6px"><input id="b2bPrijemAdr" value="${esc(adr)}" readonly><button class="aabtn" onclick="b2bPrijemKopiruj()" title="Skopírovať adresu projektu">Kopírovať</button></div>
       ${d.prijemAlias && stara? `<div class="csub" style="margin:4px 0 0">Stará adresa <span style="font-family:ui-monospace,monospace;word-break:break-all">${esc(stara)}</span> funguje ďalej.${spravca? ` <a href="#" onclick="b2bPrijemAdresaNova(true);return false" title="Vydať náhradu za starú adresu — stará prestane prijímať, adresa @${POSTA_DOMENA} sa nemení">vymeniť starú adresu</a>` : ""}</div>`
         : spravca && !d.bezAliasu? b2bPrijemAliasFormHtml(d)
