@@ -30254,15 +30254,18 @@ async function b2bVystupSubor(suborId){
   return {u8, sha, nazov, typ:res.headers.get("Content-Type")||"application/octet-stream"};
 }
 function b2bVelkost(n){ n=+n||0; return n>=1048576? (Math.round(n/104857.6)/10).toString().replace(".",",")+" MB" : Math.max(1,Math.round(n/1024))+" kB"; }
-function b2bVystupForm(v){
+// pred = predvyplnenie nového výstupu z prijatého súboru (b2bPrijateVystupNavrh, č. 361): názov,
+// typ, dátum mailu a autor = odosielateľ — nie ten, kto okno otvoril.
+function b2bVystupForm(v, pred){
   const d=B2B.d, D=d.projekt.data||{}, aut=new Set((v&&v.autori)||[]), os=b2bMojaOsoba();
-  if(!v && os) aut.add(os.id);
+  if(pred) (pred.autori||[]).forEach(a=>aut.add(a));
+  else if(!v && os) aut.add(os.id);
   // Nový výstup dostane dátum v zvolenom mesiaci (dnes, ak doňho patrí) — zoznam Výstupov je
   // mesačný, výstup založený v októbri s dnešným novembrovým dátumom by z neho hneď zmizol.
   const dnes=b2bIso(new Date()), mOd=d.mesiac+"-01", mDo=b2bIso(new Date(+d.mesiac.slice(0,4), +d.mesiac.slice(5,7), 0));
-  const predv=dnes<mOd? mOd : dnes>mDo? mDo : dnes;
-  return `${b2bVystupTypHtml("b2bVTyp", v&&v.typ, D)}
-    <div class="mfield"><label>Názov</label><input id="b2bVNazov" maxlength="300" value="${esc(v&&v.nazov||"")}" placeholder="napr. Zápis z riadiaceho výboru"></div>
+  const predv=(pred && pred.datum) || (dnes<mOd? mOd : dnes>mDo? mDo : dnes);
+  return `${b2bVystupTypHtml("b2bVTyp", (v&&v.typ) || (pred&&pred.typ), D)}
+    <div class="mfield"><label>Názov</label><input id="b2bVNazov" maxlength="300" value="${esc((v&&v.nazov) || (pred&&pred.nazov) || "")}" placeholder="napr. Zápis z riadiaceho výboru"></div>
     <div class="mfield"><label>Dátum</label><input id="b2bVDatum" type="date" value="${esc(v&&v.datum||predv)}"></div>
     <div class="mfield"><label>Autori a ich činnosť zo zmluvy</label><div style="display:flex;flex-direction:column;gap:4px">${(()=>{
       // Č. 341: pri autorovi jeho činnosť (pozícia v deň výstupu) — ide do výkazu pri výstupe.
@@ -30271,7 +30274,7 @@ function b2bVystupForm(v){
         <select id="b2bVAkt_${esc(o.id)}" class="b2bVAkt" data-o="${esc(o.id)}" aria-label="Činnosť autora ${esc(o.meno)}" style="margin:2px 0 4px 24px;width:calc(100% - 24px)${aut.has(o.id)? "" : ";display:none"}"><option value="">— činnosť (nepovinné) —</option>${b2bAktivityMoznosti(A[o.id]||null, true, b2bPozOsobyDna(D, o, dt))}</select></div>`).join(""); })()}</div>
       <div class="csub" style="margin:4px 0 0">Činnosť autora pôjde do výkazu pri výstupe — v hárku osoby jej činnosť, v hárku tímu činnosti po pozíciách.</div></div>
     ${b2bOdkazHtml("b2bVOdkaz", v&&v.odkaz)}
-    ${v? "" : `<div class="csub" style="margin:0">ID (${esc(d.projekt.kod)}-V-…) pridelí server pri uložení a nikdy sa nepoužije znova. Súbor nahráte v zozname výstupov — alebo namiesto neho stačí odkaz.</div>`}`;
+    ${v? "" : `<div class="csub" style="margin:0">ID (${esc(d.projekt.kod)}-V-…) pridelí server pri uložení a nikdy sa nepoužije znova.${pred? "" : " Súbor nahráte v zozname výstupov — alebo namiesto neho stačí odkaz."}</div>`}`;
 }
 // Formulár výstupu → hodnoty; chyba typu alebo odkazu sa vráti ako text (kontrola v okne).
 function b2bVystupZForm(){
@@ -30298,17 +30301,28 @@ async function b2bVystupAktivityUloz(vystupId, mapa, v){
   }
   return true;
 }
+// Nový výstup z formulára (b2bVystupZForm) — okno Výstupy aj výstup z prijatého súboru (č. 361).
+// Výnimka = výstup nevznikol; {id, cislo, varovanie} — varovanie: výstup je, ale odkaz alebo
+// činnosti autorov sa neuložili (povie sa to, výstup ostáva).
+async function b2bVystupZalozZFormu(x){
+  const ch=b2bVystupTypChyba(x.typ, (B2B.d.projekt||{}).data||{}); if(ch) throw new Error(ch);
+  const r=await sb.rpc("b2b_vystup_zaloz",{p_projekt:B2B.d.pid, p_typ:x.typ, p_nazov:x.nazov, p_datum:x.datum, p_autori:x.autori});
+  if(r.error) throw r.error;
+  const id=r.data.id, cislo=r.data.cislo;
+  if(x.odkaz){ try{ await b2bVystupOdkazUloz(id, x.odkaz); }
+    catch(e){ return {id, cislo, varovanie:{e, text:"Výstup "+cislo+" je založený, ale odkaz sa neuložil — doplňte ho v jeho úprave"}}; } }
+  try{ await b2bVystupAktivityUloz(id, x.aktivity, null); }
+  catch(e){ return {id, cislo, varovanie:{e, text:"Výstup "+cislo+" je založený, ale činnosti autorov sa neuložili — doplňte ich v jeho úprave"}}; }
+  return {id, cislo};
+}
 function b2bVystupNovy(){
   openModal("Nový výstup", b2bVystupForm(null), async ()=>{
     const x=b2bVystupZForm(); if(x.chyba) return b2bVOkne(x.chyba);
     try{
-      const r=await sb.rpc("b2b_vystup_zaloz",{p_projekt:B2B.d.pid, p_typ:x.typ, p_nazov:x.nazov, p_datum:x.datum, p_autori:x.autori});
-      if(r.error) throw r.error;
-      if(x.odkaz){ try{ await b2bVystupOdkazUloz(r.data.id, x.odkaz); }
-        catch(e){ closeModal(); b2bObnov(); return b2bChyba(e, "Výstup "+r.data.cislo+" je založený, ale odkaz sa neuložil — doplňte ho v jeho úprave"); } }
-      try{ await b2bVystupAktivityUloz(r.data.id, x.aktivity, null); }
-      catch(e){ closeModal(); b2bObnov(); return b2bChyba(e, "Výstup "+r.data.cislo+" je založený, ale činnosti autorov sa neuložili — doplňte ich v jeho úprave"); }
-      closeModal(); oznamPas("Výstup "+r.data.cislo+" založený"+(x.odkaz? " s odkazom." : " — nahrajte k nemu súbor alebo doplňte odkaz.")); b2bObnov();
+      const v=await b2bVystupZalozZFormu(x);
+      closeModal(); b2bObnov();
+      if(v.varovanie) return b2bChyba(v.varovanie.e, v.varovanie.text);
+      oznamPas("Výstup "+v.cislo+" založený"+(x.odkaz? " s odkazom." : " — nahrajte k nemu súbor alebo doplňte odkaz."));
     }catch(e){ b2bChyba(e, "Výstup sa nepodarilo založiť"); }
   }, null, null, "Založiť");
 }
@@ -33348,6 +33362,102 @@ function b2bPrijataVystupOtvor(vid){
   if(!b2bVystupyMesiaca(d).mesiaca.some(x=>x.id===vid)) B2B.vystIneOtvor=true;
   b2bPohlad("vystupy");
 }
+// ── Výstup z prijatého súboru (č. 361, spec 157.71, admin_120) ──
+// Roman 18. 12. 2026: „Áno, dorob“ — mail „Výstup: …“ od člena bez účtu (v IPČ 30 z 33) server
+// nezapíše a súbor čaká tu. Tlačidlo Založiť výstup: nový výstup cestou okna Výstupy
+// (b2bVystupZalozZFormu) alebo nová verzia existujúceho; súbor cestou ⬆ Nahrať (edge
+// vystup_nahraj — šifra, typ súboru, log); mail spracuje a s výstupom prepojí LEN
+// b2b_prijate_vystup. Bez značky „odporúča sa skontrolovať“ — výstup zakladá človek v okne.
+// Predmet sa číta tou istou vetou ako na serveri: B2B_VYSTUP_PREDMET = VYSTUP_PREDMET
+// v edge doklady-mailom, číslo výstupu ako b2b_vystup_odosielatel (admin_119) — zhodu
+// stráži test_b2b_prijate_vystup. Je to len predvyplnenie okna.
+const B2B_VYSTUP_PREDMET = /^\s*(?:(?:fwd?|pd|tr)\s*:\s*)*v[ýy]stup(?:\s+((?:[a-z0-9]{2,10}-)?v-?\d{1,5}))?\s*:\s*([\s\S]*)$/i;
+// Prípony, ktoré edge b2b prijme ako výstup (typVystupu: ZIP_TYPY, OLE_TYPY, PDF, obrázky,
+// TEXT_TYPY) — kópia, zhodu stráži test. Pri inej (.xlsm, .ics) tlačidlo nie je: výstup by
+// vznikol prázdny a súbor by server odmietol. Obsah overí až server (podpis súboru).
+const B2B_VYSTUP_PRIPONY = ["pdf","docx","xlsx","pptx","odt","ods","odp","zip","doc","xls","ppt","msg","png","jpg","jpeg","txt","csv","md","eml","html"];
+function b2bPrijataMozeByVystup(x){
+  const ext=(String((x&&x.subor_nazov)||"").toLowerCase().match(/\.([a-z0-9]{1,5})$/)||[])[1]||"";
+  return !!x && !!x.subor_cesta && x.stav==="nove" && !x.vystup_id && x.druh!=="objednavka" && (x.modul||"vykaz")==="vykaz"
+    && !b2bPrijateJeKalendar(x) && B2B_VYSTUP_PRIPONY.includes(ext);
+}
+function b2bVystupZPredmetu(predmet){
+  const m=String(predmet==null? "" : predmet).match(B2B_VYSTUP_PREDMET);
+  if(!m) return null;
+  return {cislo:m[1]? m[1].toUpperCase() : null, nazov:m[2].replace(/\s+/g, " ").trim().slice(0, 300)};
+}
+// Číslo z predmetu → živý výstup projektu: kód projektu nepovinný, poradie bez núl; cudzí kód,
+// neznámy a zmazaný výstup = nič (ponúkne sa nový výstup).
+function b2bVystupPodlaCisla(d, cislo){
+  const m=String(cislo||"").replace(/\s/g, "").toUpperCase().match(/^(?:([A-Z0-9]{2,10})-)?V-?([0-9]{1,5})$/);
+  if(!m || (m[1] && m[1]!==String((d.projekt||{}).kod||"").toUpperCase())) return null;
+  return (d.vystupy||[]).find(v=>!v.zmazane && +v.poradie===+m[2]) || null;
+}
+// Predvyplnenie okna: cieľ podľa čísla v predmete, názov z predmetu (pri jednej prílohe mailu,
+// ako na serveri) alebo zo súboru, typ zo zmluvy LEN pri zhode názvu, dátum mailu, autor =
+// osoba projektu s kontaktným e-mailom odosielateľa (inak nikto — vyberie ho PM).
+function b2bPrijateVystupNavrh(d, x){
+  const vy=b2bVystupZPredmetu(x.predmet), jedna=(d.prijate||[]).filter(p=>p.email_id===x.email_id && p.subor_cesta).length<=1;
+  const nazov=(vy && jedna && vy.nazov) || String(x.subor_nazov||"").replace(/\.[A-Za-z0-9]{1,5}$/, "").trim() || String(x.subor_nazov||"");
+  const ciel=vy && vy.cislo? b2bVystupPodlaCisla(d, vy.cislo) : null, os=b2bOsobaPodlaEmailu(d, x.od_koho);
+  return {ciel:ciel? ciel.id : "", nazov, typ:b2bTypVystupuPodlaNazvu((d.projekt||{}).data, nazov),
+    datum:x.prijate? b2bIso(new Date(x.prijate)) : null, autori:os? [os.id] : []};
+}
+function b2bPrijateVystupOkno(id){
+  const d=B2B.d, x=((d&&d.prijate)||[]).find(p=>p.id===id); if(!d || !x || !x.subor_cesta) return;
+  const n=b2bPrijateVystupNavrh(d, x), zoz=(d.vystupy||[]).filter(v=>!v.zmazane).slice().reverse();
+  openModal("Výstup z e-mailu", `<div class="csub" style="margin:0 0 8px">📎 <b>${esc(x.subor_nazov||"súbor")}</b>${x.subor_bajtov? " · "+b2bVelkost(x.subor_bajtov) : ""}${x.od_koho? " · od "+esc(x.od_koho) : ""}<br>${esc(x.predmet||"(bez predmetu)")}</div>
+    <div class="mfield"><label>Kam súbor patrí</label><select id="b2bPvCiel" onchange="b2bPrijateVystupCiel()"><option value="">Nový výstup</option>${zoz.map(v=>`<option value="${esc(v.id)}"${v.id===n.ciel? " selected" : ""}>Nová verzia ${esc(v.cislo)} · ${esc(v.nazov||"")}</option>`).join("")}</select></div>
+    <div id="b2bPvNovy"${n.ciel? ' style="display:none"' : ""}>${b2bVystupForm(null, n)}</div>
+    <div class="csub" style="margin:6px 0 0">Súbor sa uloží šifrovane ako pri ⬆ Nahrať a mail sa označí ako spracovaný s číslom výstupu.</div>`,
+    ()=>b2bPrijateVystupUloz(id), null, null, "Uložiť výstup");
+}
+function b2bPrijateVystupCiel(){
+  const s=document.getElementById("b2bPvCiel"), b=document.getElementById("b2bPvNovy");
+  if(s && b) b.style.display=s.value? "none" : "";
+}
+// Poradie: kontrola okna → súbor z e-mailu → výstup → nahratie → mail. Čo zlyhá pred založením,
+// nechá okno otvorené (false); po založení sa povie, čo je hotové a čo ostalo (mail čaká ďalej).
+async function b2bPrijateVystupUloz(id){
+  const d=B2B.d, x=((d&&d.prijate)||[]).find(p=>p.id===id); if(!d || !x) return;
+  const cielId=String((document.getElementById("b2bPvCiel")||{}).value||"");
+  const ciel=cielId? (d.vystupy||[]).find(v=>v.id===cielId && !v.zmazane)||null : null;
+  if(cielId && !ciel) return b2bVOkne("Vybraný výstup v projekte už nie je — vyberte iný alebo nový výstup.");
+  const f=ciel? null : b2bVystupZForm(); if(f && f.chyba) return b2bVOkne(f.chyba);
+  let data;
+  try{ data=await b2bPrijateSubor(x); }
+  catch(e){ b2bChyba(e, "Súbor z e-mailu sa nepodarilo načítať"); return false; }
+  if(!data.length) return b2bVOkne("Súbor z e-mailu je prázdny.");
+  if(data.length>B2B_MAX_VYSTUP) return b2bVOkne("Súbor má "+b2bVelkost(data.length)+" — výstup môže mať najviac 25 MB.");
+  let v=ciel, varovanie=null;
+  if(!v){
+    try{ const z=await b2bVystupZalozZFormu(f); v={id:z.id, cislo:z.cislo}; varovanie=z.varovanie||null; }
+    catch(e){ b2bChyba(e, "Výstup sa nepodarilo založiť"); return false; }
+  }
+  let nahr;
+  try{ nahr=await b2bEdgeSubor({akcia:"vystup_nahraj", vystup:v.id, nazov:x.subor_nazov||"vystup"}, data); }
+  catch(e){
+    closeModal(); b2bObnov();
+    return b2bChyba(e, ciel? "Súbor sa k výstupu "+v.cislo+" nenahral — mail čaká ďalej"
+      : "Výstup "+v.cislo+" je založený, ale súbor sa nenahral — mail čaká ďalej; použite pri ňom Nová verzia "+v.cislo+" alebo súbor nahrajte v záložke Výstupy");
+  }
+  closeModal();
+  const spojene=await b2bPrijateVystupSpoj(x, v, nahr.verzia);
+  b2bObnov();
+  if(varovanie) b2bChyba(varovanie.e, varovanie.text);
+  if(spojene) oznamPas(ciel? "Výstup "+v.cislo+": nová verzia "+nahr.verzia+" zo súboru "+(x.subor_nazov||"")+"." : "Výstup "+v.cislo+" založený zo súboru "+(x.subor_nazov||"")+".");
+}
+// Prijatý mail → spracovaný s väzbou na výstup LEN cez b2b_prijate_vystup (admin_120, server
+// overí, že verziu nahral volajúci a má veľkosť prijatého súboru). Pred migráciou len stav
+// spracované s číslom v poznámke — appka beží aj pred ňou.
+async function b2bPrijateVystupSpoj(x, v, verzia){
+  const pozn="výstup "+v.cislo+(verzia>1? " — verzia "+verzia : "");
+  const r=await sb.rpc("b2b_prijate_vystup", {p_id:x.id, p_vystup:v.id, p_verzia:verzia});
+  if(!r.error){ x.stav="spracovane"; x.vystup_id=v.id; x.poznamka=pozn; return true; }
+  if(/b2b_prijate_vystup|PGRST202|42883/.test(String(r.error.code||"")+" "+String(r.error.message||""))) return b2bPrijateStav(x.id, "spracovane", pozn);
+  b2bChyba(r.error, "Súbor je vo výstupe "+v.cislo+", ale mail sa neoznačil ako spracovaný — označte ho ✓ Vybavené");
+  return false;
+}
 function b2bPrijataPolozkaHtml(x){
     const tl=[], vy=b2bPrijataVystup(x);
     if(vy){
@@ -33356,6 +33466,9 @@ function b2bPrijataPolozkaHtml(x){
       if(x.druh==="vykaz") tl.push(`<button class="aabtn pri" onclick="b2bPrijateImport('${x.id}')" title="Načítať výkaz do importu osoby bez účtu — pred uložením uvidíte náhľad">Importovať</button>`);
       if(x.druh==="objednavka") tl.push(`<button class="aabtn pri" onclick="b2bPrijateObjednavka('${x.id}')" title="Porovnať s objednávkou projektu za to isté obdobie a označiť ju ako potvrdenú">Priradiť k objednávke</button>`);
       if(b2bPrijateJeKalendar(x)) tl.push(`<button class="aabtn pri" onclick="b2bPrijateKalendar('${x.id}')" title="Načítať stretnutia z kalendára do hodín — pred uložením ich označíte">Importovať z kalendára</button>`);
+      // č. 361: súbor (aj XLSX) z mailu ako výstup — nie objednávka, kalendár ani BUGstation
+      if(b2bPrijataMozeByVystup(x))
+        tl.push(`<button class="aabtn${x.druh==="subor"? " pri" : ""}" onclick="b2bPrijateVystupOkno('${x.id}')" title="Zapísať prijatý súbor ako výstup projektu alebo novú verziu výstupu — bez sťahovania a nahrávania">Založiť výstup</button>`);
       if(x.subor_cesta) tl.push(`<button class="aabtn" onclick="b2bPrijateStiahni('${x.id}')" title="Stiahnuť prijatý súbor">⬇ Stiahnuť</button>`);
       if(x.druh!=="vykaz" && x.druh!=="objednavka") tl.push(`<button class="aabtn" onclick="b2bPrijateStav('${x.id}','spracovane')" title="Označiť ako vybavené — ostane v zozname spracovaných">✓ Vybavené</button>`);
       tl.push(`<button class="aabtn" onclick="b2bPrijateStav('${x.id}','odmietnute')" title="Nepatrí do projektu — skryť zo zoznamu na spracovanie">Odmietnuť</button>`);
@@ -33379,7 +33492,7 @@ function b2bPrijemHtml(d){
   const polozka=b2bPrijataPolozkaHtml;
   return `<div class="card" style="padding:12px 14px"><b>E-mail projektu</b>
     <div class="csub" style="margin:4px 0 6px">Prepošlite sem objednávku od objednávateľa, výkaz kolegu (XLSX) alebo export kalendára (.ics alebo tabuľka udalostí v Exceli). Počká tu na spracovanie. Adresu poznajú len členovia projektu.</div>
-    <div class="csub" style="margin:0 0 6px">Výnimka sú výstupy: mail s predmetom <b>Výstup: názov</b> od člena projektu s účtom sa hneď zapíše ako výstup (každá príloha jeden), <b>Výstup ${esc((d.projekt||{}).kod||"KOD")}-V-12: …</b> pridá novú verziu súboru k výstupu V-12. Výstup dostane značku „odporúča sa skontrolovať“ — nič neblokuje, zmizne po ✓ Skontrolované. Odosielateľa overí server (DMARC); keď sa nedá, mail počká tu.</div>
+    <div class="csub" style="margin:0 0 6px">Výnimka sú výstupy: mail s predmetom <b>Výstup: názov</b> od člena projektu s účtom sa hneď zapíše ako výstup (každá príloha jeden), <b>Výstup ${esc((d.projekt||{}).kod||"KOD")}-V-12: …</b> pridá novú verziu súboru k výstupu V-12. Výstup dostane značku „odporúča sa skontrolovať“ — nič neblokuje, zmizne po ✓ Skontrolované. Odosielateľa overí server (DMARC); keď sa nedá, mail počká tu — tlačidlom <b>Založiť výstup</b> ho zapíšete bez sťahovania (aj ako novú verziu výstupu).</div>
     ${adr? `<div style="display:flex;gap:6px"><input id="b2bPrijemAdr" value="${esc(adr)}" readonly><button class="aabtn" onclick="b2bPrijemKopiruj()" title="Skopírovať adresu projektu">Kopírovať</button></div>
       ${d.prijemAlias && stara? `<div class="csub" style="margin:4px 0 0">Stará adresa <span style="font-family:ui-monospace,monospace;word-break:break-all">${esc(stara)}</span> funguje ďalej.${spravca? ` <a href="#" onclick="b2bPrijemAdresaNova(true);return false" title="Vydať náhradu za starú adresu — stará prestane prijímať, adresa @${POSTA_DOMENA} sa nemení">vymeniť starú adresu</a>` : ""}</div>`
         : spravca && !d.bezAliasu? b2bPrijemAliasFormHtml(d)
