@@ -6,7 +6,7 @@
 //
 //  Prístup = smie zakladať projekty (b2b_zakladatelia). Existujúcemu účtu ho
 //  RPC pridá hneď; e-mailu bez účtu vznikne pozvánka, ktorá platí po
-//  registrácii a potvrdení adresy. Do projektu pozýva jeho správca v appke —
+//  otvorení odkazu z e-mailu (č. 365) — samotná registrácia prístup nedá. Do projektu pozýva jeho správca v appke —
 //  projekty sa tu len ukazujú. Každý zásah zapisuje server do admin_log.
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -47,7 +47,7 @@ function vykresliB2bAdmin(){
   const poz = P.map((p, i) => `<tr>
       <td>${esc(p.email)}<div class="email">${esc(p.poznamka || "")}</div></td>
       <td>${b2bAdmDatum(p.vytvorene)}</td>
-      <td>${p.odoslane ? "odoslaná " + b2bAdmDatum(p.odoslane) : "e-mail neodišiel"}<div class="email">${p.potvrdeny ? "účet založený — prístup už platí" : p.ucet ? "účet čaká na potvrdenie e-mailu" : "bez účtu"}</div></td>
+      <td>${p.odoslane ? "odoslaná " + b2bAdmDatum(p.odoslane) : "e-mail neodišiel"}<div class="email">${p.ucet ? "účet má — čaká na otvorenie odkazu z e-mailu" : "bez účtu"}</div></td>
       <td>${btn("mail_p", i, "Poslať pozvánku")} ${btn("zrus_p", i, "Zrušiť")}</td></tr>`);
   const proj = J.map(j => `<tr>
       <td>${esc(j.nazov)} <span class="email">${esc(j.kod)}</span></td>
@@ -56,7 +56,7 @@ function vykresliB2bAdmin(){
       <td>${esc((j.spravcovia || []).join(", ") || "–")}</td>
       <td>${b2bAdmDatum(j.vytvorene)}</td></tr>`);
   telo.innerHTML = `<div class="email" style="margin-bottom:10px">Prístup = smie zakladať projekty na zmluvu. Existujúcemu účtu sa pridá hneď;
-      e-mailu bez účtu vznikne pozvánka, ktorá platí po registrácii a potvrdení adresy. Do projektu pozýva jeho správca v appke —
+      e-mailu bez účtu vznikne pozvánka — prístup sa zapne, keď otvorí odkaz z e-mailu a prihlási sa. Každé „Poslať pozvánku“ pošle nový odkaz (30 dní), starý prestane platiť. Do projektu pozýva jeho správca v appke —
       tu sa projekty len ukazujú. Odobratie prístupu projekty ani členstvá nemení.</div>
     <h3 style="margin:14px 0 6px">Zakladatelia (${Z.length})</h3>
     ${tab(["Účet", "Pridaný", "Projektov", ""], zakl, "Zatiaľ nikto.")}
@@ -98,7 +98,7 @@ async function b2bAdmPridaj(){
   const stav = (data && data.stav) || "";
   let sprava = stav === "uz_ma" ? "Účet " + email + " prístup už má."
     : stav === "zakladatel" ? "✓ Prístup pridaný existujúcemu účtu " + email + "."
-    : "✓ Pozvánka pre " + email + " — prístup bude platiť po registrácii a potvrdení e-mailu.";
+    : "✓ Pozvánka pre " + email + " — prístup sa zapne odkazom z e-mailu.";
   if(posli && stav !== "uz_ma"){
     try{ await b2bAdmVolaj(email); sprava += " E-mail odišiel."; }
     catch(e){ sprava += " E-mail NEODIŠIEL: " + e.message; }
@@ -111,7 +111,7 @@ async function b2bAdmPridaj(){
 async function b2bAdmMail(email){
   try{
     const r = await b2bAdmVolaj(email);
-    b2bAdmStav("✓ E-mail odišiel na " + email + (r && r.ucet ? " (prihlásenie do appky)." : " (registrácia)."));
+    b2bAdmStav("✓ E-mail odišiel na " + email + (r && r.typ === "pozvanka" ? " (odkaz na prijatie, platí 30 dní)." : " (prihlásenie do appky)."));
     nacitajB2bAdmin();
   }catch(e){ b2bAdmStav("E-mail neodišiel: " + e.message, true); }
 }
