@@ -77,7 +77,10 @@ export function rozlozAdresu(a) {
 }
 export function peppolUcastnik(dic, icdph) {
   const cistit = (v) => String(v || "").replace(/\s/g, "");
-  return (cistit(dic) || cistit(icdph)).replace(/^SK/i, "");
+  const cislo = (cistit(dic) || cistit(icdph)).replace(/^SK/i, "");
+  // IČ DPH skupiny (SK7…) nie je SK + DIČ člena — účastník sa z neho odvodiť
+  // nedá (spec 162.5). Rovnako appka aj `postar/dicFirmy`.
+  return /^7[0-9]{9}$/.test(cislo) ? "" : cislo;
 }
 // Merná jednotka → kód UN/ECE Rec 20/21; najprv presná zhoda skratky (do VP
 // regex `/l\b/` robil z „kpl“ liter). Kópia `UBL_JEDNOTKY` a `ublJednotka` appky.
@@ -324,7 +327,7 @@ export function ublXml(M) {
 </${KOREN}>`;
   const chyba = [];
   if (!dodEndpoint) chyba.push("DIČ dodávateľa");
-  if (!odbEndpoint) chyba.push("DIČ alebo IČ DPH odberateľa");
+  if (!odbEndpoint) chyba.push(String(odbIcDph).trim() ? "vlastné DIČ odberateľa (IČ DPH patrí skupine DPH)" : "DIČ alebo IČ DPH odberateľa");
   return { xml, cislo: String(M.cislo || ""), prijemca: odbEndpoint, odosielatel: dodEndpoint, chyba };
 }
 
