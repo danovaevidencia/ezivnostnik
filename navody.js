@@ -137,7 +137,7 @@ vykazy: {
         { nadpis: "Kalendár e-mailom alebo z mobilu",
           html: "<p>Súbor kalendára môžete aj preposlať na adresu firmy z [[app:data#dmKarta|nastavení — Doklady e-mailom]]. V schránke dokladov ho ťuknutím na <b>Importovať →</b> otvoríte rovno v importe z kalendára; mail sa odbaví, keď výkaz uložíte. Bez počítača vám tabuľku udalostí v Exceli vytvorí Microsoft 365 Copilot (napríklad <i>„exportuj udalosti môjho kalendára za október do Excelu“</i>).</p>" },
         { nadpis: "Doplniť prácu, ktorá v kalendári nebola",
-          html: "<p>Ak vám Microsoft 365 Copilot zložil rešerš — tabuľku práce z e-mailov, Teams a dokumentov so stĺpcom Zdroj —, načítajte ju tiež cez <b>📅 Import z kalendára</b>. Pri voľbe <b>Kam</b> vyberte výkaz mesiaca: appka k jeho dňom pridá činnosti, ktoré v ňom ešte nie sú. Hodiny zapísaných dní nezmení, upravíte ich sami. Všetko sa zapíše až tlačidlom <b>Uložiť</b> v editore.</p>" },
+          html: "<p>E-maily, čety v Teams a dokumenty v kalendári nie sú. Tlačidlo <b>🔎 Rešerš z Copilota</b> pripraví pokyn pre Microsoft 365 Copilota (pracovné konto, karta Práca): vyberte zákazku a obdobie, doplňte kľúčové slová a ťuknite na <b>📋 Kopírovať pokyn</b>.</p><p>Tabuľku, ktorú Copilot vráti, uložte ako .xlsx a načítajte cez <b>📂 Načítať výsledok rešerše</b>. Appka k dňom výkazu tej zákazky pridá činnosti, ktoré v ňom ešte nie sú. Hodiny zapísaných dní nezmení, upravíte ich sami. Všetko sa zapíše až tlačidlom <b>Uložiť</b> v editore.</p>" },
         { nadpis: "Človekodeň podľa hodín alebo pevná sadzba",
           html: "<p>Vo výkaze si vyberiete, či sa človekodeň počíta z hodín (napr. 8 hodín = 1 deň), alebo platí pevná denná sadzba bez ohľadu na hodiny.</p>" },
         { nadpis: "Zmazať deň alebo činnosť dňa",

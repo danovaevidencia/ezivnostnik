@@ -3907,25 +3907,25 @@ window.NAVODY_SNIMKY = {
  },
  "vykazy-novy-1": {
   "m": {
-   "subor": "navody/vykazy-novy-1.m.441d551f.webp",
+   "subor": "navody/vykazy-novy-1.m.a9155b30.webp",
    "w": 390,
    "h": 600,
    "ciel": {
-    "x": 16,
+    "x": 199,
     "y": 281,
-    "w": 358,
-    "h": 37
+    "w": 175,
+    "h": 38
    }
   },
   "d": {
-   "subor": "navody/vykazy-novy-1.d.2f097de8.webp",
+   "subor": "navody/vykazy-novy-1.d.dd95d11e.webp",
    "w": 1024,
    "h": 600,
    "ciel": {
-    "x": 890,
-    "y": 101,
+    "x": 750,
+    "y": 147,
     "w": 118,
-    "h": 37
+    "h": 38
    }
   }
  },
