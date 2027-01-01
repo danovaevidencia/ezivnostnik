@@ -69,6 +69,33 @@ self.addEventListener("message", e => {
   if (e.data === "VERZIA") e.source?.postMessage({ typ: "verzia", verzia: VERZIA });
 });
 
+// ── PUSH: prijatá e-faktúra (č. 370, spec 149.22) ──
+// Správu posiela edge peppol-udalosti. Upozornenie sa musí ukázať VŽDY — prehliadač
+// pri tichom pushi odber po čase zruší.
+self.addEventListener("push", e => {
+  let d = {};
+  try { d = (e.data && e.data.json()) || {}; } catch (_) {}   // nečitateľná správa → všeobecný text
+  e.waitUntil(self.registration.showNotification(String(d.titul || "Prišla vám e-faktúra"), {
+    body: String(d.text || ""), icon: "/icon-192.png", lang: "sk",
+    tag: String(d.tag || "efa"), data: { firma: String(d.firma || "") },
+  }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const f = (e.notification.data && e.notification.data.firma) || "";
+  const firma = /^[0-9a-f-]{36}$/i.test(f) ? f : "";
+  e.waitUntil((async () => {
+    const okna = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    // Okno BUGstation je tá istá stránka s iným účelom — to sa neprepína.
+    const okno = okna.find(o => { const u = new URL(o.url); return u.pathname === "/ezivnostnik.html" && !u.searchParams.has("bugstation"); });
+    if (okno) {
+      okno.postMessage({ typ: "prijata_efaktura", firma });
+      try { return await okno.focus(); } catch (_) { return; }
+    }
+    return self.clients.openWindow("/ezivnostnik.html?akcia=efaktury" + (firma ? "&firma=" + firma : ""));
+  })());
+});
+
 self.addEventListener("fetch", e => {
   const req = e.request;
 
